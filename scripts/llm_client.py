@@ -86,7 +86,7 @@ def extract_json_from_text(text: str) -> Any:
     raise ValueError(f"Could not extract valid JSON from response: {text[:200]}...")
 
 
-DEFAULT_GEMINI_FALLBACKS = ["gemini-3.8-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
+DEFAULT_GEMINI_FALLBACKS = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
 
 
 def generate_json(
@@ -110,7 +110,7 @@ def generate_json(
             from google.genai import types
 
             client = genai.Client(api_key=key) if key else genai.Client()
-            primary_model = model or "gemini-3.8-flash"
+            primary_model = model or "gemini-2.5-flash"
             candidate_models = [primary_model] + [m for m in DEFAULT_GEMINI_FALLBACKS if m != primary_model]
 
             config = types.GenerateContentConfig(
@@ -196,7 +196,7 @@ def generate_text(
             from google.genai import types
 
             client = genai.Client(api_key=key) if key else genai.Client()
-            primary_model = model or "gemini-3.8-flash"
+            primary_model = model or "gemini-2.5-flash"
             candidate_models = [primary_model] + [m for m in DEFAULT_GEMINI_FALLBACKS if m != primary_model]
 
             config = types.GenerateContentConfig(

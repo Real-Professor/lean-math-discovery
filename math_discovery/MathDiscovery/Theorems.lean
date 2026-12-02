@@ -11,20 +11,14 @@ import Mathlib.Tactic.Linarith
 --/
 
 /--
-  ID: CONJ_2026_221002_001
+  ID: CONJ_2026_174850_001
   Informal: For any prime p > 3, p^2 - 1 is divisible by 24.
 --/
 theorem prime_sq_sub_one_mod_24 (p : ℕ) (hp : Nat.Prime p) (hgt : p > 3) : 24 ∣ (p^2 - 1) := by sorry
 
 /--
-  ID: CONJ_2026_221002_002
+  ID: CONJ_2026_174850_002
   Informal: For any odd prime p, 2^(p-1) ≡ 1 (mod p).
 --/
 theorem pow_two_sub_one_mod_prime (p : ℕ) (hp : Nat.Prime p) (hodd : p % 2 = 1) : 2^(p-1) ≡ 1 [MOD p] := by sorry
-
-/--
-  ID: CONJ_2026_221002_003
-  Informal: If a and b are coprime positive integers, then a^(Nat.totient b) + b^(Nat.totient a) ≡ 1 (mod a*b) is false in general, but a^(Nat.totient b) ≡ 1 (mod b).
---/
-theorem euler_totient_coprime (a b : ℕ) (h : Nat.Coprime a b) : a ^ (Nat.totient b) ≡ 1 [MOD b] := by sorry
 

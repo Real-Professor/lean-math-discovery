@@ -55,8 +55,32 @@ def get_safe_eval_globals() -> Dict[str, Any]:
         "sigma": sympy.divisor_sigma,
         "factorint": sympy.factorint,
         "isqrt": math.isqrt,
+        "Even": lambda x: (x % 2 == 0),
+        "Odd": lambda x: (x % 2 == 1),
         "Nat": NatNamespace,
     }
+
+
+def split_top_level(expr: str, sep: str) -> List[str]:
+    """Splits an expression by `sep` only at parenthesis/bracket depth 0."""
+    parts = []
+    depth = 0
+    start = 0
+    i = 0
+    while i < len(expr):
+        ch = expr[i]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+        elif depth == 0 and expr.startswith(sep, i):
+            parts.append(expr[start:i].strip())
+            i += len(sep)
+            start = i
+            continue
+        i += 1
+    parts.append(expr[start:].strip())
+    return [p for p in parts if p]
 
 
 def extract_lean_conclusion(stmt: str) -> str:
@@ -100,10 +124,84 @@ def clean_python_expr(expr_str: str) -> str:
     s = re.sub(r'\b(?:Nat\.)?Prime\s+([a-zA-Z0-9_]+|\([^\)]+\))', r'is_prime(\1)', s)
     s = re.sub(r'\b(?:Nat\.)?Coprime\s+([a-zA-Z0-9_]+)\s+([a-zA-Z0-9_]+)', r'gcd(\1, \2) == 1', s)
     s = re.sub(r'\b(?:Nat\.)?gcd\s+([a-zA-Z0-9_]+)\s+([a-zA-Z0-9_]+)', r'gcd(\1, \2)', s)
+    s = re.sub(r'\bEven\s+([a-zA-Z0-9_]+|\([^\)]+\))', r'Even(\1)', s)
+    s = re.sub(r'\bOdd\s+([a-zA-Z0-9_]+|\([^\)]+\))', r'Odd(\1)', s)
+
+    # Lean comparison symbols
+    s = s.replace("≠", "!=").replace("≤", "<=").replace("≥", ">=")
 
     # Replace ^ with ** when ^ is used as power
     s = re.sub(r'(?<=[a-zA-Z0-9_\)])\s*\^\s*', '**', s)
     return s
+
+
+def parse_claim_expression(expr: str) -> Dict[str, Any]:
+    """
+    Recursively parses a Lean 4 / mathematical proposition string into a structured claim dict.
+    Supports disjunctions (∨), conjunctions (∧), divisibility (∣), congruences ([MOD ...]),
+    comparisons (<, <=, >, >=, ≠), and equalities (=).
+    """
+    s = expr.strip()
+
+    # Handle top-level implication/universal arrow conservatively by taking RHS if binder-free
+    # Disjunction (∨)
+    or_parts = split_top_level(s, "∨")
+    if len(or_parts) > 1:
+        return {"type": "disjunction", "clauses": [parse_claim_expression(p) for p in or_parts]}
+
+    # Conjunction (∧)
+    and_parts = split_top_level(s, "∧")
+    if len(and_parts) > 1:
+        return {"type": "conjunction", "clauses": [parse_claim_expression(p) for p in and_parts]}
+
+    # Case A: Divisibility in Lean 4 ("d ∣ n" or "d | n")
+    div_match = re.search(r'^\s*([^\s∣\|]+)\s*[∣\|]\s*(.+)$', s)
+    if div_match:
+        return {
+            "type": "divisibility",
+            "divisor": clean_python_expr(div_match.group(1)),
+            "dividend": clean_python_expr(div_match.group(2))
+        }
+
+    # Case B: Modular Congruence in Lean 4 ("A ≡ B [MOD M]" or "A ≡ B (mod M)")
+    mod_match = re.search(r'(.+?)\s*[≡=]\s*(.+?)\s*\[MOD\s*(.+?)\]', s, re.IGNORECASE)
+    if not mod_match:
+        mod_match = re.search(r'(.+?)\s*[≡=]\s*(.+?)\s*\(mod\s*(.+?)\)', s, re.IGNORECASE)
+    if mod_match:
+        return {
+            "type": "congruence",
+            "lhs": clean_python_expr(mod_match.group(1)),
+            "rhs": clean_python_expr(mod_match.group(2)),
+            "modulus": clean_python_expr(mod_match.group(3))
+        }
+
+    # Case C: Comparisons (≠, ≤, ≥, <, >, !=, <=, >=)
+    comp_match = re.search(r'^(.+?)\s*(≠|≤|≥|!=|<=|>=|<|>)\s*(.+)$', s)
+    if comp_match:
+        op_map = {"≠": "!=", "≤": "<=", "≥": ">="}
+        op = op_map.get(comp_match.group(2), comp_match.group(2))
+        return {
+            "type": "custom",
+            "assertion": f"({clean_python_expr(comp_match.group(1))}) {op} ({clean_python_expr(comp_match.group(3))})"
+        }
+
+    # Case D: Equality ("A = B")
+    if "=" in s and "==" not in s and "!=" not in s and "<=" not in s and ">=" not in s:
+        parts = s.split("=", 1)
+        return {
+            "type": "equality",
+            "lhs": clean_python_expr(parts[0]),
+            "rhs": clean_python_expr(parts[1])
+        }
+
+    # Case E: Unary predicate like Even(...) or Odd(...)
+    if re.match(r'^(?:Even|Odd)\b', s):
+        return {
+            "type": "custom",
+            "assertion": clean_python_expr(s)
+        }
+
+    return {"type": "unknown", "raw": s}
 
 
 def parse_statement_claim(conjecture: Dict[str, Any]) -> Dict[str, Any]:
@@ -122,32 +220,10 @@ def parse_statement_claim(conjecture: Dict[str, Any]) -> Dict[str, Any]:
 
     # Look for conclusion part after unnested colon in Lean 4 statement
     conclusion = extract_lean_conclusion(lean_stmt) if lean_stmt else ""
-
-    # Case A: Divisibility in Lean 4 ("d ∣ n" or "d | n")
-    div_match = re.search(r'^\s*([^\s∣\|]+)\s*[∣\|]\s*(.+)$', conclusion)
-    if div_match:
-        divisor_str = clean_python_expr(div_match.group(1))
-        dividend_str = clean_python_expr(div_match.group(2))
-        return {
-            "type": "divisibility",
-            "divisor": divisor_str,
-            "dividend": dividend_str
-        }
-
-    # Case B: Modular Congruence in Lean 4 ("A ≡ B [MOD M]" or "A ≡ B (mod M)")
-    mod_match = re.search(r'(.+?)\s*[≡=]\s*(.+?)\s*\[MOD\s*(.+?)\]', conclusion, re.IGNORECASE)
-    if not mod_match:
-        mod_match = re.search(r'(.+?)\s*[≡=]\s*(.+?)\s*\(mod\s*(.+?)\)', conclusion, re.IGNORECASE)
-    if mod_match:
-        lhs_str = clean_python_expr(mod_match.group(1))
-        rhs_str = clean_python_expr(mod_match.group(2))
-        mod_str = clean_python_expr(mod_match.group(3))
-        return {
-            "type": "congruence",
-            "lhs": lhs_str,
-            "rhs": rhs_str,
-            "modulus": mod_str
-        }
+    if conclusion:
+        parsed_lean = parse_claim_expression(conclusion)
+        if parsed_lean.get("type") != "unknown":
+            return parsed_lean
 
     # Case C: Informal statement divisibility (e.g. "p^2 - 1 is divisible by 24")
     inf_div = re.search(r'(.+?)\s+is (?:always )?divisible by\s+([0-9a-zA-Z_\+\-\*\^\(\)]+)', informal_stmt, re.IGNORECASE)
@@ -175,7 +251,7 @@ def parse_statement_claim(conjecture: Dict[str, Any]) -> Dict[str, Any]:
         }
 
     # Case E: Equality ("A = B")
-    if "=" in conclusion:
+    if "=" in conclusion and "==" not in conclusion:
         parts = conclusion.split("=", 1)
         return {
             "type": "equality",
@@ -285,6 +361,32 @@ def evaluate_claim_instance(claim_info: Dict[str, Any], var_env: Dict[str, Any])
                     "modulus": None,
                     "discrepancy": f"Assertion '{claim_info['assertion']}' evaluated to False"
                 }
+            return True, None
+
+        elif ctype == "disjunction":
+            clause_discrepancies = []
+            for clause in claim_info.get("clauses", []):
+                if clause.get("type") == "unknown":
+                    return True, None
+                ok, disc = evaluate_claim_instance(clause, var_env)
+                if ok:
+                    return True, None
+                if disc:
+                    clause_discrepancies.append(disc.get("discrepancy", ""))
+            return False, {
+                "evaluated_left": False,
+                "evaluated_right": True,
+                "modulus": None,
+                "discrepancy": "All disjunction branches failed: " + " AND ".join(clause_discrepancies)
+            }
+
+        elif ctype == "conjunction":
+            for clause in claim_info.get("clauses", []):
+                if clause.get("type") == "unknown":
+                    continue
+                ok, disc = evaluate_claim_instance(clause, var_env)
+                if not ok:
+                    return False, disc
             return True, None
 
         else:
@@ -435,6 +537,64 @@ def evaluate_conjecture(
             }
             if verbose:
                 print(f"Counterexample found at {assign}: {discrepancy.get('discrepancy')}")
+            return "refuted", falsified_record, max_tested_bound
+
+    return "empirically_plausible", None, max_tested_bound
+
+
+def evaluate_subgoal_with_sympy(
+    subgoal_stmt: str,
+    test_variables: List[Dict[str, Any]],
+    max_prime: int = 1000,
+    max_n: int = 200,
+    max_samples: int = 100,
+    verbose: bool = False
+) -> Tuple[str, Optional[Dict[str, Any]], int]:
+    """
+    Tests an intermediate Lean 4 `have` subgoal proposition against SymPy over the parent conjecture's
+    domain (`test_variables`).
+    Returns ('empirically_plausible' | 'refuted' | 'unparsed', counterexample_dict, tested_bound).
+    """
+    if not test_variables:
+        return "unparsed", None, 0
+
+    claim_info = parse_claim_expression(subgoal_stmt)
+    if claim_info.get("type") == "unknown":
+        return "unparsed", None, 0
+
+    # If a compound clause is completely unknown, treat as unparsed rather than vacuous pass
+    if claim_info.get("type") in ("disjunction", "conjunction"):
+        clauses = claim_info.get("clauses", [])
+        if any(cl.get("type") == "unknown" for cl in clauses):
+            return "unparsed", None, 0
+
+    assignments = generate_variable_stream(
+        test_variables,
+        max_prime=max_prime,
+        max_n=max_n,
+        max_samples=max_samples
+    )
+
+    max_tested_bound = 0
+    for assign in assignments:
+        is_valid, discrepancy = evaluate_claim_instance(claim_info, assign)
+        for val in assign.values():
+            if isinstance(val, int) and val > max_tested_bound:
+                max_tested_bound = val
+        if not is_valid and discrepancy:
+            # Avoid false positives on unparsed identifier errors (e.g. local Lean helper variable)
+            disc_msg = discrepancy.get("discrepancy", "")
+            if disc_msg.startswith("Evaluation error:"):
+                return "unparsed", None, 0
+            falsified_record = {
+                **assign,
+                "evaluated_left": discrepancy.get("evaluated_left"),
+                "evaluated_right": discrepancy.get("evaluated_right"),
+                "modulus": discrepancy.get("modulus"),
+                "discrepancy": disc_msg
+            }
+            if verbose:
+                print(f"    [Subgoal SymPy] Counterexample at {assign}: {disc_msg}", flush=True)
             return "refuted", falsified_record, max_tested_bound
 
     return "empirically_plausible", None, max_tested_bound

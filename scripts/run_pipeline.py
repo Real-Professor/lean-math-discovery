@@ -30,7 +30,7 @@ except ImportError:
     pass
 
 try:
-    from scripts.index_kb import index_knowledge_base
+    from scripts.index_kb import index_knowledge_base, index_mathlib_premises
     from scripts.generate_conjectures import (
         retrieve_rag_context,
         generate_llm_conjectures,
@@ -40,7 +40,7 @@ try:
     from scripts.autoformalize import process_autoformalization
     from scripts.llm_client import detect_provider
 except ImportError:
-    from index_kb import index_knowledge_base
+    from index_kb import index_knowledge_base, index_mathlib_premises
     from generate_conjectures import (
         retrieve_rag_context,
         generate_llm_conjectures,
@@ -78,6 +78,8 @@ def run_pipeline(
     max_n: int = 1000,
     samples: int = 500,
     tactics: str = "omega,ring,decide,rfl,linarith,aesop",
+    skip_gates: bool = False,
+    max_subgoal_rounds: int = 3,
     append: bool = False,
     verbose: bool = False
 ):
@@ -91,7 +93,7 @@ def run_pipeline(
     # -------------------------------------------------------------
     prov, effective_key = detect_provider(provider if provider != "auto" else None, api_key)
     if prov != "none":
-        model_display = model or ("gemini-3.8-flash" if prov == "gemini" else "gpt-4o-mini")
+        model_display = model or ("gemini-2.5-flash" if prov == "gemini" else "gpt-4o-mini")
         print(f"LLM Engine: {prov.upper()} ({model_display})")
     else:
         print("LLM Engine: Offline Heuristic Generator (No GEMINI_API_KEY / OPENAI_API_KEY detected)")
@@ -99,17 +101,25 @@ def run_pipeline(
     # -------------------------------------------------------------
     # Stage 1: Knowledge Base & Vector Index Check
     # -------------------------------------------------------------
-    print_step(1, "Verifying Knowledge Base & ChromaDB Index")
+    print_step(1, "Verifying Knowledge Base & ChromaDB Premise Index")
     if not os.path.exists(kb_path):
         print(f"Error: Knowledge base '{kb_path}' not found!", file=sys.stderr)
         return
 
-    # Check if chroma_db needs initial indexing
+    # Ensure both seed theorem KB and Mathlib4 premise index are initialized
     if not os.path.exists(db_dir) or not os.listdir(db_dir):
         print(f"ChromaDB store '{db_dir}' not initialized. Running vector indexing...")
         index_knowledge_base(kb_path=kb_path, db_dir=db_dir)
+        index_mathlib_premises(db_dir=db_dir)
     else:
-        print(f"ChromaDB store verified at '{db_dir}'.")
+        import chromadb
+        client = chromadb.PersistentClient(path=db_dir)
+        cols = {col.name for col in client.list_collections()}
+        if "number_theory_kb" not in cols:
+            index_knowledge_base(kb_path=kb_path, db_dir=db_dir)
+        if "mathlib_premises" not in cols:
+            index_mathlib_premises(db_dir=db_dir)
+        print(f"ChromaDB store verified at '{db_dir}' (collections: number_theory_kb, mathlib_premises).")
 
     # -------------------------------------------------------------
     # Stage 2: Hypothesis Generation Pipeline
@@ -190,9 +200,9 @@ def run_pipeline(
         evaluated_conjectures = json.load(f)
 
     # -------------------------------------------------------------
-    # Stage 4: Lean 4 Autoformalization & Proof Tactic Search
+    # Stage 3B & Stage 4: Lean 4 Soundness Gate, Premise Retrieval & Subgoal Prover
     # -------------------------------------------------------------
-    print_step(4, "Lean 4 Autoformalization & Automated Proof Search")
+    print_step(4, "Lean 4 Gate (Vacuity/Plausible/exact?), Premise RAG & Subgoal Proof Search")
     tactics_list = [t.strip() for t in tactics.split(",") if t.strip()]
     lean_working_dir = working_dir if os.path.exists(working_dir) else None
     lean_out = lean_file if lean_working_dir else "Theorems.lean"
@@ -204,10 +214,13 @@ def run_pipeline(
         tactics=tactics_list,
         only_plausible=True,
         working_dir=lean_working_dir,
+        db_dir=db_dir,
         use_llm=(prov != "none"),
         provider=prov if prov != "none" else None,
         api_key=effective_key,
         model=model,
+        skip_gates=skip_gates,
+        max_subgoal_rounds=max_subgoal_rounds,
         verbose=verbose
     )
 
@@ -222,15 +235,18 @@ def run_pipeline(
     plausible_count = sum(1 for c in final_conjectures if c.get("verification_status") == "empirically_plausible")
     refuted_count = sum(1 for c in final_conjectures if c.get("verification_status") == "refuted")
     proved_count = sum(1 for c in final_conjectures if c.get("proof_status") == "proved")
+    known_mathlib_count = sum(1 for c in final_conjectures if c.get("already_in_mathlib"))
     unproved_count = sum(1 for c in final_conjectures if c.get("proof_status") == "unproved")
+    gate_rejected_count = sum(1 for c in final_conjectures if c.get("proof_status") in ("vacuously_true", "lean_counterexample"))
     type_err_count = sum(1 for c in final_conjectures if c.get("proof_status") == "type_error")
 
     print_banner("EXECUTION SUMMARY REPORT")
     print(f"Total Conjectures Processed : {total_candidates}")
     print(f"  * Empirically Plausible   : {plausible_count} ({plausible_count/total_candidates*100:.1f}%)" if total_candidates else "0")
-    print(f"  * Refuted (Counterexample): {refuted_count} ({refuted_count/total_candidates*100:.1f}%)" if total_candidates else "0")
-    print(f"Lean 4 Verification:")
-    print(f"  * Formally Proved         : {proved_count}")
+    print(f"  * Refuted (SymPy)         : {refuted_count} ({refuted_count/total_candidates*100:.1f}%)" if total_candidates else "0")
+    print(f"Lean 4 Gate & Verification:")
+    print(f"  * Formally Proved (Total) : {proved_count} (Already in Mathlib via exact?: {known_mathlib_count})")
+    print(f"  * Gate-Rejected (Lean)    : {gate_rejected_count} (Vacuous / Lean Plausible CE)")
     print(f"  * Valid Syntax (Open)     : {unproved_count}")
     print(f"  * Type/Elaboration Errors : {type_err_count}")
     print(f"Output Artifacts:")
@@ -258,12 +274,14 @@ def main():
     parser.add_argument("--lean_file", type=str, default="math_discovery/MathDiscovery/Theorems.lean", help="Path to output Lean 4 theorems file")
     parser.add_argument("--working_dir", type=str, default="math_discovery", help="Lean/Lake package directory")
     parser.add_argument("--provider", type=str, default="auto", choices=["auto", "gemini", "openai"], help="LLM provider: gemini, openai, or auto")
-    parser.add_argument("--model", type=str, default=None, help="Model name (e.g. gemini-3.8-flash or gpt-4o-mini)")
+    parser.add_argument("--model", type=str, default=None, help="Model name (e.g. gemini-2.5-flash or gpt-4o-mini)")
     parser.add_argument("--api_key", type=str, default=None, help="Explicit API key for Gemini or OpenAI")
     parser.add_argument("--max_prime", type=int, default=10000, help="Maximum prime bound for testing")
     parser.add_argument("--max_n", type=int, default=1000, help="Maximum integer bound for testing")
     parser.add_argument("--samples", type=int, default=500, help="Max variable assignments per conjecture")
     parser.add_argument("--tactics", type=str, default="omega,ring,decide,rfl,linarith,aesop", help="Comma-separated Lean 4 tactics to try")
+    parser.add_argument("--skip_gates", action="store_true", help="Skip Stage 3B Lean soundness gates (vacuity, plausible, exact?)")
+    parser.add_argument("--max_subgoal_rounds", type=int, default=3, help="Max rounds for Stage 4A/4B subgoal prover")
     parser.add_argument("--append", action="store_true", help="Append new conjectures instead of replacing")
     parser.add_argument("--verbose", action="store_true", help="Print verbose compiler diagnostics and test traces")
 
@@ -286,6 +304,8 @@ def main():
         max_n=args.max_n,
         samples=args.samples,
         tactics=args.tactics,
+        skip_gates=args.skip_gates,
+        max_subgoal_rounds=args.max_subgoal_rounds,
         append=args.append,
         verbose=args.verbose
     )
