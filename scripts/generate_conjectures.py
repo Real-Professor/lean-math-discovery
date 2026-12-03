@@ -232,7 +232,7 @@ def main():
     parser.add_argument("--output", type=str, default="conjectures_master.json", help="Output JSON file for generated conjectures")
     parser.add_argument("--append", action="store_true", help="Append conjectures to existing output file if it exists")
     parser.add_argument("--provider", type=str, default="auto", choices=["auto", "gemini", "openai"], help="LLM provider: gemini, openai, or auto")
-    parser.add_argument("--model", type=str, default=None, help="LLM model name (e.g. gemini-2.5-flash or gpt-4o-mini)")
+    parser.add_argument("--model", type=str, default=None, help="LLM model name (e.g. gemini-3.8-flash or gpt-4o-mini)")
     parser.add_argument("--api_key", type=str, default=None, help="Explicit API key for Gemini or OpenAI")
 
     args = parser.parse_args()

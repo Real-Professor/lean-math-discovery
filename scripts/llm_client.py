@@ -86,7 +86,110 @@ def extract_json_from_text(text: str) -> Any:
     raise ValueError(f"Could not extract valid JSON from response: {text[:200]}...")
 
 
-DEFAULT_GEMINI_FALLBACKS = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
+DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+DEFAULT_GEMINI_FALLBACKS = [
+    "gemini-3.8-flash",
+    "gemini-3.5-flash",
+    "gemini-2.5-flash",
+    "gemini-2.0-flash",
+]
+
+
+def _discover_gemini_models(client: Any) -> List[str]:
+    """Queries the Gemini API for available text generation models."""
+    excluded_tokens = (
+        "embedding",
+        "imagen",
+        "veo",
+        "tts",
+        "audio",
+        "robotics",
+        "computer-use",
+        "aqa",
+        "customtools",
+    )
+    discovered: List[str] = []
+    try:
+        for m in client.models.list():
+            raw_name = getattr(m, "name", "") or ""
+            short_name = raw_name.removeprefix("models/")
+            if not short_name or "gemini" not in short_name.lower():
+                continue
+            if any(tok in short_name.lower() for tok in excluded_tokens):
+                continue
+            actions = getattr(m, "supported_actions", None) or []
+            if actions and "generateContent" not in actions:
+                continue
+            discovered.append(short_name)
+    except Exception as e:
+        print(f"Could not list Gemini models dynamically: {e}", file=sys.stderr)
+        return []
+
+    def _rank(name: str) -> Tuple[int, int, str]:
+        lower = name.lower()
+        tier = 0 if "flash" in lower else (1 if "pro" in lower else 2)
+        is_lite = 1 if ("lite" in lower or "exp" in lower or "preview" in lower) else 0
+        # Sort higher version numbers earlier via descending string comparison workaround
+        return (tier, is_lite, name)
+
+    # Sort descending by name inside each tier so newer versions (e.g. 3.8 > 3.5 > 2.5) come first
+    discovered.sort(key=lambda n: (_rank(n)[0], _rank(n)[1]))
+    flash_or_pro = sorted([n for n in discovered if "flash" in n.lower()], reverse=True)
+    others = sorted([n for n in discovered if "flash" not in n.lower()], reverse=True)
+    return flash_or_pro + others
+
+
+def _call_gemini_with_fallback(
+    client: Any,
+    primary_model: str,
+    prompt: str,
+    config: Any,
+) -> Tuple[Optional[str], Optional[str], List[str]]:
+    """
+    Calls Gemini generate_content with retries on 503/429 and automatic fallback
+    across static and dynamically discovered models.
+    Returns (response_text, model_used, error_messages).
+    """
+    candidate_models = [primary_model] + [m for m in DEFAULT_GEMINI_FALLBACKS if m != primary_model]
+    tried = set()
+    errors: List[str] = []
+
+    def _try_models(models_to_try: List[str]) -> Tuple[Optional[str], Optional[str]]:
+        for m in models_to_try:
+            if m in tried:
+                continue
+            tried.add(m)
+            for attempt in range(2):
+                try:
+                    response = client.models.generate_content(
+                        model=m,
+                        contents=prompt,
+                        config=config,
+                    )
+                    return response.text or "", m
+                except Exception as e:
+                    err_str = str(e)
+                    is_transient = "503" in err_str or "429" in err_str or "demand" in err_str.lower()
+                    if is_transient and attempt == 0:
+                        print(f"Gemini model {m} is busy (503/429). Retrying in 2 seconds...", file=sys.stderr)
+                        time.sleep(2)
+                        continue
+                    errors.append(f"{m}: {err_str}")
+                    break
+        return None, None
+
+    text, used_model = _try_models(candidate_models)
+    if text is not None:
+        return text, used_model, errors
+
+    # If static list failed (e.g. retired model 404s), discover live models via ListModels
+    discovered = [m for m in _discover_gemini_models(client) if m not in tried]
+    if discovered:
+        text, used_model = _try_models(discovered[:5])
+        if text is not None:
+            return text, used_model, errors
+
+    return None, None, errors
 
 
 def generate_json(
@@ -99,7 +202,7 @@ def generate_json(
 ) -> Tuple[Optional[Any], str]:
     """
     Generates a structured JSON response using either Gemini or OpenAI API.
-    Includes automatic retry and fallback handling for 503 high-demand spikes.
+    Includes automatic retry and fallback handling for 503 high-demand spikes and retired models.
     Returns (parsed_json_data, provider_used).
     """
     prov, key = detect_provider(provider, api_key)
@@ -110,8 +213,7 @@ def generate_json(
             from google.genai import types
 
             client = genai.Client(api_key=key) if key else genai.Client()
-            primary_model = model or "gemini-2.5-flash"
-            candidate_models = [primary_model] + [m for m in DEFAULT_GEMINI_FALLBACKS if m != primary_model]
+            primary_model = model or DEFAULT_GEMINI_MODEL
 
             config = types.GenerateContentConfig(
                 system_instruction=system_instruction,
@@ -120,30 +222,12 @@ def generate_json(
                 automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True)
             )
 
-            last_err = None
-            for m in candidate_models:
-                for attempt in range(2):
-                    try:
-                        response = client.models.generate_content(
-                            model=m,
-                            contents=prompt,
-                            config=config
-                        )
-                        data = extract_json_from_text(response.text)
-                        return data, f"gemini ({m})"
-                    except Exception as e:
-                        last_err = e
-                        err_str = str(e)
-                        # If 503 high demand or 429 rate limit, sleep briefly and retry
-                        if "503" in err_str or "429" in err_str or "demand" in err_str.lower():
-                            if attempt == 0:
-                                print(f"Gemini model {m} is busy (503/429). Retrying in 2 seconds...", file=sys.stderr)
-                                time.sleep(2)
-                                continue
-                        # Non-retryable error (e.g. 404) or second attempt failed, break to next model
-                        break
+            raw_text, used_model, errors = _call_gemini_with_fallback(client, primary_model, prompt, config)
+            if raw_text is not None and used_model is not None:
+                data = extract_json_from_text(raw_text)
+                return data, f"gemini ({used_model})"
 
-            print(f"Gemini API call failed after retries/fallbacks: {last_err}", file=sys.stderr)
+            print(f"Gemini API call failed across models: {' | '.join(errors)}", file=sys.stderr)
             return None, "gemini_error"
         except Exception as e:
             print(f"Gemini API initialization failed: {e}", file=sys.stderr)
@@ -185,7 +269,7 @@ def generate_text(
 ) -> Tuple[Optional[str], str]:
     """
     Generates text output using either Gemini or OpenAI API.
-    Includes automatic retry and fallback handling for 503 high-demand spikes.
+    Includes automatic retry and fallback handling for 503 high-demand spikes and retired models.
     Returns (raw_text, provider_used).
     """
     prov, key = detect_provider(provider, api_key)
@@ -196,8 +280,7 @@ def generate_text(
             from google.genai import types
 
             client = genai.Client(api_key=key) if key else genai.Client()
-            primary_model = model or "gemini-2.5-flash"
-            candidate_models = [primary_model] + [m for m in DEFAULT_GEMINI_FALLBACKS if m != primary_model]
+            primary_model = model or DEFAULT_GEMINI_MODEL
 
             config = types.GenerateContentConfig(
                 system_instruction=system_instruction,
@@ -205,30 +288,14 @@ def generate_text(
                 automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True)
             )
 
-            last_err = None
-            for m in candidate_models:
-                for attempt in range(2):
-                    try:
-                        response = client.models.generate_content(
-                            model=m,
-                            contents=prompt,
-                            config=config
-                        )
-                        text = (response.text or "").strip()
-                        text = re.sub(r'^```(?:lean4?|lean)?', '', text).strip()
-                        text = re.sub(r'```$', '', text).strip()
-                        return text, f"gemini ({m})"
-                    except Exception as e:
-                        last_err = e
-                        err_str = str(e)
-                        if "503" in err_str or "429" in err_str or "demand" in err_str.lower():
-                            if attempt == 0:
-                                print(f"Gemini model {m} is busy (503/429). Retrying in 2 seconds...", file=sys.stderr)
-                                time.sleep(2)
-                                continue
-                        break
+            raw_text, used_model, errors = _call_gemini_with_fallback(client, primary_model, prompt, config)
+            if raw_text is not None and used_model is not None:
+                text = raw_text.strip()
+                text = re.sub(r'^```(?:lean4?|lean)?', '', text).strip()
+                text = re.sub(r'```$', '', text).strip()
+                return text, f"gemini ({used_model})"
 
-            print(f"Gemini API call failed after retries/fallbacks: {last_err}", file=sys.stderr)
+            print(f"Gemini API call failed across models: {' | '.join(errors)}", file=sys.stderr)
             return None, "gemini_error"
         except Exception as e:
             print(f"Gemini API initialization failed: {e}", file=sys.stderr)

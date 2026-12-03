@@ -1031,7 +1031,7 @@ def main():
     parser.add_argument("--target_id", type=str, default=None, help="Target specific conjecture ID")
     parser.add_argument("--tactics", type=str, default="omega,ring,decide,rfl,linarith,aesop", help="Comma-separated Lean 4 1-step tactics")
     parser.add_argument("--provider", type=str, default="auto", choices=["auto", "gemini", "openai"], help="LLM provider: gemini, openai, or auto")
-    parser.add_argument("--model", type=str, default=None, help="LLM model name (e.g. gemini-2.5-flash or gpt-4o-mini)")
+    parser.add_argument("--model", type=str, default=None, help="LLM model name (e.g. gemini-3.8-flash or gpt-4o-mini)")
     parser.add_argument("--api_key", type=str, default=None, help="Explicit API key for Gemini or OpenAI")
     parser.add_argument("--verbose", action="store_true", help="Print verbose compiler diagnostics")
 

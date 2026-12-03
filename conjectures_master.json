@@ -1,6 +1,6 @@
 [
   {
-    "conjecture_id": "CONJ_2026_174850_001",
+    "conjecture_id": "CONJ_2026_180539_001",
     "generation_strategy": "rag_retrieval",
     "seed_ids_used": [
       "KB_NT_006",
@@ -17,30 +17,13 @@
     ],
     "verification_status": "empirically_plausible",
     "counterexample": null,
-    "tested_bound": 239,
+    "tested_bound": 3583,
     "lean4_statement": "theorem prime_sq_sub_one_mod_24 (p : \u2115) (hp : Nat.Prime p) (hgt : p > 3) : 24 \u2223 (p^2 - 1)",
-    "proof_status": "unproved",
-    "compiler_errors": [],
-    "retrieved_premises": [
-      "Nat.Prime.five_le_of_ne_two_of_ne_three",
-      "Nat.ModEq.pow_card_sub_one_eq_one",
-      "Nat.Prime.dvd_iff_eq",
-      "Nat.totient_prime",
-      "Nat.Prime.eq_two_or_odd",
-      "Nat.Prime.mod_two_eq_one_iff_ne_two"
-    ],
-    "gate_results": {
-      "vacuity_status": "consistent",
-      "plausible_status": "passed",
-      "novelty_status": "novel_or_non_trivial",
-      "already_in_mathlib": false,
-      "mathlib_exact_match": null
-    },
-    "already_in_mathlib": false,
-    "proof_script": "by sorry"
+    "proof_status": "unverified",
+    "compiler_errors": []
   },
   {
-    "conjecture_id": "CONJ_2026_174850_002",
+    "conjecture_id": "CONJ_2026_180539_002",
     "generation_strategy": "rag_retrieval",
     "seed_ids_used": [
       "KB_NT_006",
@@ -57,26 +40,37 @@
     ],
     "verification_status": "empirically_plausible",
     "counterexample": null,
-    "tested_bound": 233,
+    "tested_bound": 3581,
     "lean4_statement": "theorem pow_two_sub_one_mod_prime (p : \u2115) (hp : Nat.Prime p) (hodd : p % 2 = 1) : 2^(p-1) \u2261 1 [MOD p]",
-    "proof_status": "unproved",
-    "compiler_errors": [],
-    "retrieved_premises": [
-      "Nat.Prime.mod_two_eq_one_iff_ne_two",
-      "Nat.Prime.eq_two_or_odd",
-      "Nat.ModEq.pow_card_sub_one_eq_one",
-      "Nat.totient_prime_pow",
-      "Nat.totient_prime_pow_succ",
-      "ZMod.pow_card_sub_one_eq_one"
+    "proof_status": "unverified",
+    "compiler_errors": []
+  },
+  {
+    "conjecture_id": "CONJ_2026_180539_003",
+    "generation_strategy": "rag_retrieval",
+    "seed_ids_used": [
+      "KB_NT_006",
+      "KB_NT_003",
+      "KB_NT_001"
     ],
-    "gate_results": {
-      "vacuity_status": "consistent",
-      "plausible_status": "passed",
-      "novelty_status": "novel_or_non_trivial",
-      "already_in_mathlib": false,
-      "mathlib_exact_match": null
-    },
-    "already_in_mathlib": false,
-    "proof_script": "by sorry"
+    "informal_statement": "If a and b are coprime positive integers, then a^(Nat.totient b) + b^(Nat.totient a) \u2261 1 (mod a*b) is false in general, but a^(Nat.totient b) \u2261 1 (mod b).",
+    "test_variables": [
+      {
+        "name": "a",
+        "type": "int",
+        "constraints": "a > 1"
+      },
+      {
+        "name": "b",
+        "type": "int",
+        "constraints": "b > 1 and gcd(a,b) == 1"
+      }
+    ],
+    "verification_status": "empirically_plausible",
+    "counterexample": null,
+    "tested_bound": 100,
+    "lean4_statement": "theorem euler_totient_coprime (a b : \u2115) (h : Nat.Coprime a b) : a ^ (Nat.totient b) \u2261 1 [MOD b]",
+    "proof_status": "unverified",
+    "compiler_errors": []
   }
 ]

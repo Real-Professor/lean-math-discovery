@@ -93,7 +93,7 @@ def run_pipeline(
     # -------------------------------------------------------------
     prov, effective_key = detect_provider(provider if provider != "auto" else None, api_key)
     if prov != "none":
-        model_display = model or ("gemini-2.5-flash" if prov == "gemini" else "gpt-4o-mini")
+        model_display = model or ("gemini-3.8-flash" if prov == "gemini" else "gpt-4o-mini")
         print(f"LLM Engine: {prov.upper()} ({model_display})")
     else:
         print("LLM Engine: Offline Heuristic Generator (No GEMINI_API_KEY / OPENAI_API_KEY detected)")
@@ -274,7 +274,7 @@ def main():
     parser.add_argument("--lean_file", type=str, default="math_discovery/MathDiscovery/Theorems.lean", help="Path to output Lean 4 theorems file")
     parser.add_argument("--working_dir", type=str, default="math_discovery", help="Lean/Lake package directory")
     parser.add_argument("--provider", type=str, default="auto", choices=["auto", "gemini", "openai"], help="LLM provider: gemini, openai, or auto")
-    parser.add_argument("--model", type=str, default=None, help="Model name (e.g. gemini-2.5-flash or gpt-4o-mini)")
+    parser.add_argument("--model", type=str, default=None, help="Model name (e.g. gemini-3.8-flash or gpt-4o-mini)")
     parser.add_argument("--api_key", type=str, default=None, help="Explicit API key for Gemini or OpenAI")
     parser.add_argument("--max_prime", type=int, default=10000, help="Maximum prime bound for testing")
     parser.add_argument("--max_n", type=int, default=1000, help="Maximum integer bound for testing")
