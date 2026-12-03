@@ -66,9 +66,18 @@ def generate_llm_conjectures(
 ) -> List[Dict[str, Any]]:
     """Invokes LLM API (Gemini or OpenAI) to generate structured candidate conjectures."""
     system_prompt = (
-        "You are an expert mathematical AI system specializing in Elementary Number Theory. "
-        "Generate creative, novel, non-trivial candidate mathematical conjectures based on seed context. "
-        "Each output MUST be a JSON array of objects (or an object with a 'conjectures' array) adhering strictly to this schema:\n"
+        "You are an expert mathematical AI system specializing in Elementary Number Theory and Lean 4. "
+        "Generate creative, mathematically TRUE, non-trivial candidate conjectures grounded in the seed context.\n"
+        "CRITICAL MATHEMATICAL & LEAN 4 RULES:\n"
+        "1. VERIFY SMALL CASES FIRST: Mentally test small values (e.g., p = 3, 5, 7, 11 or n = 0, 1, 2, 3, 4, 5) to verify your conjecture actually holds before outputting it.\n"
+        "2. LEAN 4 SYNTAX COMPATIBILITY: Use ONLY types/notations from `Mathlib.Data.Nat.Basic`, `Mathlib.Data.Nat.Prime.Basic`, `Mathlib.Data.Nat.ModEq`, and `Mathlib.Data.Nat.Totient`:\n"
+        "   - Quantify variables over `ℕ`: `(p : ℕ)` or `(n : ℕ)`.\n"
+        "   - Use explicit hypothesis `(hp : Nat.Prime p)` — NEVER use `[Fact p.Prime]`.\n"
+        "   - Use `Nat.ModEq` notation `a ≡ b [MOD m]` — NEVER use `[ZMOD m]` or negative RHS like `-1` on `ℕ`.\n"
+        "   - Use `d ∣ expr` for divisibility (e.g. `24 ∣ (p ^ 2 - 1)` or `30 ∣ (n ^ 5 - n)`), or `a % m = r`.\n"
+        "   - Guard `ℕ` subtraction so operands never underflow (e.g. `(hgt : p > 3)` for `p ^ 2 - 1`).\n"
+        "3. TESTABILITY: Include `test_variables` with valid Python expressions (`is_prime(p)`, `gcd(a, b) == 1`, `p > 3`, `n >= 1`).\n"
+        "Output ONLY a JSON array of objects (or an object with a 'conjectures' array) adhering strictly to this schema:\n"
         "[\n"
         "  {\n"
         '    "conjecture_id": "CONJ_2026_XXX",\n'
@@ -76,10 +85,11 @@ def generate_llm_conjectures(
         '    "seed_ids_used": ["..."],\n'
         '    "informal_statement": "If ... then ...",\n'
         '    "test_variables": [ {"name": "p", "type": "int", "constraints": "is_prime(p) and p > 3"} ],\n'
+        '    "test_assertion": "(p**2 - 1) % 24 == 0",\n'
         '    "verification_status": "unverified",\n'
         '    "counterexample": null,\n'
         '    "tested_bound": 0,\n'
-        '    "lean4_statement": "theorem prime_example (p : ℕ) (hp : Nat.Prime p) : ...",\n'
+        '    "lean4_statement": "theorem prime_sq_sub_one_dvd_24 (p : ℕ) (hp : Nat.Prime p) (hgt : p > 3) : 24 ∣ (p ^ 2 - 1)",\n'
         '    "proof_status": "unverified",\n'
         '    "compiler_errors": []\n'
         "  }\n"
@@ -232,7 +242,7 @@ def main():
     parser.add_argument("--output", type=str, default="conjectures_master.json", help="Output JSON file for generated conjectures")
     parser.add_argument("--append", action="store_true", help="Append conjectures to existing output file if it exists")
     parser.add_argument("--provider", type=str, default="auto", choices=["auto", "gemini", "openai"], help="LLM provider: gemini, openai, or auto")
-    parser.add_argument("--model", type=str, default=None, help="LLM model name (e.g. gemini-3.8-flash or gpt-4o-mini)")
+    parser.add_argument("--model", type=str, default=None, help="LLM model name (e.g. gemini-3.5-flash-lite or gpt-4o-mini)")
     parser.add_argument("--api_key", type=str, default=None, help="Explicit API key for Gemini or OpenAI")
 
     args = parser.parse_args()

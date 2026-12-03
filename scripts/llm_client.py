@@ -86,12 +86,12 @@ def extract_json_from_text(text: str) -> Any:
     raise ValueError(f"Could not extract valid JSON from response: {text[:200]}...")
 
 
-DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_GEMINI_FALLBACKS = [
+    "gemini-3.5-flash-lite",
     "gemini-3.8-flash",
     "gemini-3.5-flash",
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
+    "gemini-flash-latest",
 ]
 
 
@@ -100,6 +100,7 @@ def _discover_gemini_models(client: Any) -> List[str]:
     excluded_tokens = (
         "embedding",
         "imagen",
+        "image",
         "veo",
         "tts",
         "audio",
@@ -125,18 +126,17 @@ def _discover_gemini_models(client: Any) -> List[str]:
         print(f"Could not list Gemini models dynamically: {e}", file=sys.stderr)
         return []
 
-    def _rank(name: str) -> Tuple[int, int, str]:
+    def _rank(name: str) -> Tuple[int, int, int, float, str]:
         lower = name.lower()
+        is_lite = 1 if ("lite" in lower or "nano" in lower) else 0
+        is_preview = 1 if ("preview" in lower or "exp" in lower or "omni" in lower) else 0
         tier = 0 if "flash" in lower else (1 if "pro" in lower else 2)
-        is_lite = 1 if ("lite" in lower or "exp" in lower or "preview" in lower) else 0
-        # Sort higher version numbers earlier via descending string comparison workaround
-        return (tier, is_lite, name)
+        ver_match = re.search(r'(\d+(?:\.\d+)?)', lower)
+        ver = float(ver_match.group(1)) if ver_match else 0.0
+        return (is_lite, is_preview, tier, -ver, name)
 
-    # Sort descending by name inside each tier so newer versions (e.g. 3.8 > 3.5 > 2.5) come first
-    discovered.sort(key=lambda n: (_rank(n)[0], _rank(n)[1]))
-    flash_or_pro = sorted([n for n in discovered if "flash" in n.lower()], reverse=True)
-    others = sorted([n for n in discovered if "flash" not in n.lower()], reverse=True)
-    return flash_or_pro + others
+    discovered.sort(key=_rank)
+    return discovered
 
 
 def _call_gemini_with_fallback(
@@ -182,10 +182,10 @@ def _call_gemini_with_fallback(
     if text is not None:
         return text, used_model, errors
 
-    # If static list failed (e.g. retired model 404s), discover live models via ListModels
+    # If static list failed (e.g. retired model 404s or 503s), discover live models via ListModels
     discovered = [m for m in _discover_gemini_models(client) if m not in tried]
     if discovered:
-        text, used_model = _try_models(discovered[:5])
+        text, used_model = _try_models(discovered[:8])
         if text is not None:
             return text, used_model, errors
 

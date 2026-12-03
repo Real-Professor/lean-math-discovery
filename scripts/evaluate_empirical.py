@@ -127,6 +127,9 @@ def clean_python_expr(expr_str: str) -> str:
     s = re.sub(r'\bEven\s+([a-zA-Z0-9_]+|\([^\)]+\))', r'Even(\1)', s)
     s = re.sub(r'\bOdd\s+([a-zA-Z0-9_]+|\([^\)]+\))', r'Odd(\1)', s)
 
+    # Strip Lean type ascriptions like (x : ℤ) or (x : ℕ)
+    s = re.sub(r'\(\s*([^():]+?)\s*:\s*(?:ℤ|ℕ|Int|Nat)\s*\)', r'(\1)', s)
+
     # Lean comparison symbols
     s = s.replace("≠", "!=").replace("≤", "<=").replace("≥", ">=")
 
@@ -163,8 +166,8 @@ def parse_claim_expression(expr: str) -> Dict[str, Any]:
             "dividend": clean_python_expr(div_match.group(2))
         }
 
-    # Case B: Modular Congruence in Lean 4 ("A ≡ B [MOD M]" or "A ≡ B (mod M)")
-    mod_match = re.search(r'(.+?)\s*[≡=]\s*(.+?)\s*\[MOD\s*(.+?)\]', s, re.IGNORECASE)
+    # Case B: Modular Congruence in Lean 4 ("A ≡ B [MOD M]", "A ≡ B [ZMOD M]", or "A ≡ B (mod M)")
+    mod_match = re.search(r'(.+?)\s*[≡=]\s*(.+?)\s*\[(?:Z|P)?MOD\s*(.+?)\]', s, re.IGNORECASE)
     if not mod_match:
         mod_match = re.search(r'(.+?)\s*[≡=]\s*(.+?)\s*\(mod\s*(.+?)\)', s, re.IGNORECASE)
     if mod_match:
@@ -265,17 +268,39 @@ def parse_statement_claim(conjecture: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _eval_ast_mod(node: ast.AST, scope: Dict[str, Any], mod_val: int) -> int:
+    """Recursively evaluates an integer arithmetic AST modulo `mod_val`, using modular `pow` safely."""
+    if isinstance(node, ast.Expression):
+        return _eval_ast_mod(node.body, scope, mod_val)
+    if isinstance(node, ast.BinOp) and mod_val > 0:
+        if isinstance(node.op, ast.Pow):
+            base_val = _eval_ast_mod(node.left, scope, mod_val)
+            exp_code = compile(ast.Expression(node.right), "<expr>", "eval")
+            exp_val = int(eval(exp_code, scope))
+            if exp_val >= 0:
+                return pow(base_val, exp_val, mod_val)
+        elif isinstance(node.op, ast.Add):
+            return (_eval_ast_mod(node.left, scope, mod_val) + _eval_ast_mod(node.right, scope, mod_val)) % mod_val
+        elif isinstance(node.op, ast.Sub):
+            return (_eval_ast_mod(node.left, scope, mod_val) - _eval_ast_mod(node.right, scope, mod_val)) % mod_val
+        elif isinstance(node.op, ast.Mult):
+            return (_eval_ast_mod(node.left, scope, mod_val) * _eval_ast_mod(node.right, scope, mod_val)) % mod_val
+    code = compile(ast.Expression(node), "<expr>", "eval")
+    val = int(eval(code, scope))
+    return val % mod_val if mod_val > 0 else val
+
+
 def eval_modular_term(expr_str: str, scope: Dict[str, Any], mod_val: int) -> int:
-    """Evaluates an expression modulo mod_val efficiently using modular exponentiation if applicable."""
-    # Check if expression is base ** exp
-    m = re.match(r'^\s*([a-zA-Z0-9_\(\)]+)\s*\*\*\s*(.+)$', expr_str)
-    if m and mod_val > 0:
-        base_val = eval(m.group(1), scope)
-        exp_val = eval(m.group(2), scope)
-        if exp_val >= 0:
-            return pow(int(base_val), int(exp_val), int(mod_val))
+    """Evaluates an expression modulo mod_val accurately using AST-level modular arithmetic."""
+    mod_int = int(mod_val)
+    if mod_int > 0:
+        try:
+            tree = ast.parse(expr_str.strip(), mode="eval")
+            return _eval_ast_mod(tree, scope, mod_int)
+        except Exception:
+            pass
     val = eval(expr_str, scope)
-    return int(val) % int(mod_val) if mod_val != 0 else int(val)
+    return int(val) % mod_int if mod_int != 0 else int(val)
 
 
 def evaluate_claim_instance(claim_info: Dict[str, Any], var_env: Dict[str, Any]) -> Tuple[bool, Optional[Dict[str, Any]]]:
@@ -289,22 +314,27 @@ def evaluate_claim_instance(claim_info: Dict[str, Any], var_env: Dict[str, Any])
     try:
         ctype = claim_info["type"]
         if ctype == "divisibility":
-            divisor = eval(claim_info["divisor"], eval_scope)
-            dividend = eval(claim_info["dividend"], eval_scope)
+            divisor = int(eval(claim_info["divisor"], eval_scope))
             if divisor == 0:
+                dividend = eval(claim_info["dividend"], eval_scope)
                 return False, {
                     "evaluated_left": dividend,
                     "evaluated_right": 0,
                     "modulus": divisor,
                     "discrepancy": f"Division by zero: divisor {claim_info['divisor']} evaluated to 0"
                 }
-            remainder = dividend % divisor
+            remainder = eval_modular_term(claim_info["dividend"], eval_scope, abs(divisor))
             if remainder != 0:
+                try:
+                    raw_div = eval(claim_info["dividend"], eval_scope)
+                    disp_div = raw_div if isinstance(raw_div, int) and abs(raw_div) < 10**9 else f"... (mod {abs(divisor)} = {remainder})"
+                except Exception:
+                    disp_div = remainder
                 return False, {
-                    "evaluated_left": dividend,
+                    "evaluated_left": disp_div if isinstance(disp_div, int) else remainder,
                     "evaluated_right": 0,
                     "modulus": divisor,
-                    "discrepancy": f"{claim_info['dividend']} = {dividend}, {dividend} % {divisor} = {remainder} != 0"
+                    "discrepancy": f"{claim_info['dividend']} % {divisor} = {remainder} != 0"
                 }
             return True, None
 
