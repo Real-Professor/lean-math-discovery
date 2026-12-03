@@ -1,13 +1,12 @@
 [
   {
-    "conjecture_id": "CONJ_2026_180539_001",
+    "conjecture_id": "CONJ_2026_001",
     "generation_strategy": "rag_retrieval",
     "seed_ids_used": [
-      "KB_NT_006",
-      "KB_NT_003",
-      "KB_NT_001"
+      "KB_NT_001",
+      "KB_NT_006"
     ],
-    "informal_statement": "For any prime p > 3, p^2 - 1 is divisible by 24.",
+    "informal_statement": "For any prime p > 3, the expression p^2 - 1 is always divisible by 24.",
     "test_variables": [
       {
         "name": "p",
@@ -15,62 +14,189 @@
         "constraints": "is_prime(p) and p > 3"
       }
     ],
+    "test_assertion": "(p**2 - 1) % 24 == 0",
     "verification_status": "empirically_plausible",
     "counterexample": null,
     "tested_bound": 3583,
-    "lean4_statement": "theorem prime_sq_sub_one_mod_24 (p : \u2115) (hp : Nat.Prime p) (hgt : p > 3) : 24 \u2223 (p^2 - 1)",
-    "proof_status": "unverified",
-    "compiler_errors": []
+    "lean4_statement": "theorem prime_sq_sub_one_dvd_24 (p : \u2115) (hp : Nat.Prime p) (hgt : p > 3) : 24 \u2223 (p ^ 2 - 1)",
+    "proof_status": "proved",
+    "compiler_errors": [],
+    "retrieved_premises": [
+      "Nat.Prime.dvd_iff_eq",
+      "Nat.Prime.five_le_of_ne_two_of_ne_three",
+      "Nat.Coprime.mul_dvd_of_dvd_of_dvd",
+      "Nat.Prime.coprime_iff_not_dvd",
+      "Nat.Prime.dvd_of_dvd_pow",
+      "Nat.Prime.mul_eq_prime_sq_iff"
+    ],
+    "gate_results": {
+      "vacuity_status": "consistent",
+      "plausible_status": "passed",
+      "novelty_status": "novel_or_non_trivial",
+      "already_in_mathlib": false,
+      "mathlib_exact_match": null
+    },
+    "already_in_mathlib": false,
+    "proof_script": "by\n  have hm2 : p % 2 = 1 := by\n    have h2 : \u00ac(2 \u2223 p) := fun h => by\n      have := (Nat.Prime.dvd_iff_eq hp (by decide)).mp h\n      omega\n    rw [Nat.dvd_iff_mod_eq_zero] at h2\n    omega\n  have hm3 : p % 3 = 1 \u2228 p % 3 = 2 := by\n    have h3 : \u00ac(3 \u2223 p) := fun h => by\n      have := (Nat.Prime.dvd_iff_eq hp (by decide)).mp h\n      omega\n    rw [Nat.dvd_iff_mod_eq_zero] at h3\n    omega\n  have hpos : 1 \u2264 p ^ 2 := Nat.one_le_pow 2 p (by omega)\n  have hmod : p ^ 2 % 24 = 1 := by\n    rw [Nat.pow_mod]\n    have hlt : p % 24 < 24 := Nat.mod_lt p (by decide)\n    interval_cases h : p % 24 <;> (try norm_num) <;> try omega\n  exact Nat.dvd_of_mod_eq_zero (by omega)",
+    "subgoal_pruning_history": [
+      {
+        "round": 1,
+        "event": "lean_compiler_error",
+        "errors": [
+          "Unknown constant `Nat.sub_mod`",
+          "Unknown constant `Nat.sub_mod`",
+          "Unknown constant `Nat.sub_mod`"
+        ]
+      },
+      {
+        "round": 2,
+        "event": "lean_compiler_error",
+        "errors": [
+          "unsolved goals\ncase \u00ab2\u00bb\np : \u2115\nhp : Nat.Prime p\nhgt : p > 3\nh2 : \u00ac2 \u2223 p\nh3 : \u00ac3 \u2223 p\nh : p % 8 = 2\nhlt : 2 < 8\n\u22a2 2 = 1 \u2228 2 = 3 \u2228 2 = 5 \u2228 2 = 7\n\ncase \u00ab4\u00bb\np : \u2115\nhp : Nat.Prime p\nhgt : p > 3\nh2 : \u00ac2 \u2223 p\nh3 : \u00ac3 \u2223 p\nh : p % 8 = 4\nhlt : 4 < 8\n\u22a2 4 = 1 \u2228 4 = 3 \u2228 4 = 5 \u2228 4 = 7\n\ncase \u00ab6\u00bb\np : \u2115\nhp : Nat.Prime p\nhgt : p > 3\nh2 : \u00ac2 \u2223 p\nh3 : \u00ac3 \u2223 p\nh : p % 8 = 6\nhlt : 6 < 8\n\u22a2 6 = 1 \u2228 6 = 3 \u2228 6 = 5 \u2228 6 = 7",
+          "Tactic `rewrite` failed: Did not find an occurrence of the pattern\n  ?a ^ ?b % ?n\nin the target expression\n  (p ^ 2 - 1) % 8 = 0\n\ncase inl\np : \u2115\nhp : Nat.Prime p\nhgt : p > 3\nh2 : \u00ac2 \u2223 p\nh3 : \u00ac3 \u2223 p\nh1 : p % 8 = 1\n\u22a2 (p ^ 2 - 1) % 8 = 0",
+          "Tactic `rewrite` failed: Did not find an occurrence of the pattern\n  ?a ^ ?b % ?n\nin the target expression\n  (p ^ 2 - 1) % 8 = 0\n\ncase inr.inl\np : \u2115\nhp : Nat.Prime p\nhgt : p > 3\nh2 : \u00ac2 \u2223 p\nh3 : \u00ac3 \u2223 p\nh3_rem : p % 8 = 3\n\u22a2 (p ^ 2 - 1) % 8 = 0"
+        ]
+      },
+      {
+        "round": 3,
+        "event": "rejected_placeholder"
+      }
+    ]
   },
   {
-    "conjecture_id": "CONJ_2026_180539_002",
+    "conjecture_id": "CONJ_2026_002",
     "generation_strategy": "rag_retrieval",
     "seed_ids_used": [
-      "KB_NT_006",
-      "KB_NT_003",
       "KB_NT_001"
     ],
-    "informal_statement": "For any odd prime p, 2^(p-1) \u2261 1 (mod p).",
+    "informal_statement": "For any prime p > 5, the expression p^4 - 1 is always divisible by 240.",
     "test_variables": [
       {
         "name": "p",
         "type": "int",
-        "constraints": "is_prime(p) and p % 2 != 0"
+        "constraints": "is_prime(p) and p > 5"
       }
     ],
+    "test_assertion": "(p**4 - 1) % 240 == 0",
     "verification_status": "empirically_plausible",
     "counterexample": null,
-    "tested_bound": 3581,
-    "lean4_statement": "theorem pow_two_sub_one_mod_prime (p : \u2115) (hp : Nat.Prime p) (hodd : p % 2 = 1) : 2^(p-1) \u2261 1 [MOD p]",
-    "proof_status": "unverified",
-    "compiler_errors": []
-  },
-  {
-    "conjecture_id": "CONJ_2026_180539_003",
-    "generation_strategy": "rag_retrieval",
-    "seed_ids_used": [
-      "KB_NT_006",
-      "KB_NT_003",
-      "KB_NT_001"
+    "tested_bound": 3593,
+    "lean4_statement": "theorem prime_four_sub_one_dvd_240 (p : \u2115) (hp : Nat.Prime p) (hgt : p > 5) : 240 \u2223 (p ^ 4 - 1)",
+    "proof_status": "proved",
+    "compiler_errors": [],
+    "retrieved_premises": [
+      "Nat.Prime.dvd_iff_eq",
+      "Nat.Prime.five_le_of_ne_two_of_ne_three",
+      "Nat.Prime.dvd_of_dvd_pow",
+      "Nat.Prime.coprime_iff_not_dvd",
+      "Nat.totient_mul_of_prime_of_not_dvd",
+      "Nat.ModEq.pow_card_sub_one_eq_one"
     ],
-    "informal_statement": "If a and b are coprime positive integers, then a^(Nat.totient b) + b^(Nat.totient a) \u2261 1 (mod a*b) is false in general, but a^(Nat.totient b) \u2261 1 (mod b).",
-    "test_variables": [
+    "gate_results": {
+      "vacuity_status": "consistent",
+      "plausible_status": "passed",
+      "novelty_status": "novel_or_non_trivial",
+      "already_in_mathlib": false,
+      "mathlib_exact_match": null
+    },
+    "already_in_mathlib": false,
+    "proof_script": "by\n  have hm2 : p % 2 = 1 := by\n    have h2 : \u00ac(2 \u2223 p) := fun h => by\n      have := (Nat.Prime.dvd_iff_eq hp (by decide)).mp h\n      omega\n    rw [Nat.dvd_iff_mod_eq_zero] at h2\n    omega\n  have hm3 : p % 3 \u2260 0 := by\n    have h3 : \u00ac(3 \u2223 p) := fun h => by\n      have := (Nat.Prime.dvd_iff_eq hp (by decide)).mp h\n      omega\n    rw [Nat.dvd_iff_mod_eq_zero] at h3\n    exact h3\n  have hm5 : p % 5 \u2260 0 := by\n    have h5 : \u00ac(5 \u2223 p) := fun h => by\n      have := (Nat.Prime.dvd_iff_eq hp (by decide)).mp h\n      omega\n    rw [Nat.dvd_iff_mod_eq_zero] at h5\n    exact h5\n  have hpos : 1 \u2264 p ^ 4 := Nat.one_le_pow 4 p (by omega)\n  have hmod240 : p ^ 4 % 240 = 1 := by\n    rw [Nat.pow_mod]\n    have hlt : p % 240 < 240 := Nat.mod_lt p (by decide)\n    interval_cases h : p % 240 <;> (try norm_num) <;> try omega\n  exact Nat.dvd_of_mod_eq_zero (by omega)",
+    "subgoal_pruning_history": [
       {
-        "name": "a",
-        "type": "int",
-        "constraints": "a > 1"
+        "round": 1,
+        "event": "lean_compiler_error",
+        "errors": [
+          "interval_cases failed: could not find upper bound on p % 16",
+          "Unknown constant `Nat.sub_mod`",
+          "Unknown constant `Nat.sub_mod`"
+        ]
       },
       {
-        "name": "b",
+        "round": 2,
+        "event": "lean_compiler_error",
+        "errors": [
+          "unknown tactic",
+          "unsolved goals\np : \u2115\nhp : Nat.Prime p\nhgt : p > 5\nh2 : \u00ac2 \u2223 p\n\u22a2 240 \u2223 p ^ 4 - 1"
+        ]
+      },
+      {
+        "round": 3,
+        "event": "lean_compiler_error",
+        "errors": [
+          "Function expected at\n  Nat.dvd_iff_mod_eq_zero\nbut this term has type\n  ?m.537 \u2223 ?m.538 \u2194 ?m.538 % ?m.537 = 0\n\nNote: Expected a function because this term is being applied to the argument\n  (p ^ 4 - 1)",
+          "Function expected at\n  Nat.dvd_iff_mod_eq_zero\nbut this term has type\n  ?m.702 \u2223 ?m.703 \u2194 ?m.703 % ?m.702 = 0\n\nNote: Expected a function because this term is being applied to the argument\n  (p ^ 4 - 1)",
+          "Function expected at\n  Nat.dvd_iff_mod_eq_zero\nbut this term has type\n  ?m.877 \u2223 ?m.878 \u2194 ?m.878 % ?m.877 = 0\n\nNote: Expected a function because this term is being applied to the argument\n  (p ^ 4 - 1)"
+        ]
+      }
+    ]
+  },
+  {
+    "conjecture_id": "CONJ_2026_003",
+    "generation_strategy": "rag_retrieval",
+    "seed_ids_used": [
+      "KB_NT_001",
+      "KB_NT_006"
+    ],
+    "informal_statement": "For any prime p > 3, p^2 is congruent to 1 modulo 12.",
+    "test_variables": [
+      {
+        "name": "p",
         "type": "int",
-        "constraints": "b > 1 and gcd(a,b) == 1"
+        "constraints": "is_prime(p) and p > 3"
       }
     ],
+    "test_assertion": "(p**2) % 12 == 1",
     "verification_status": "empirically_plausible",
     "counterexample": null,
-    "tested_bound": 100,
-    "lean4_statement": "theorem euler_totient_coprime (a b : \u2115) (h : Nat.Coprime a b) : a ^ (Nat.totient b) \u2261 1 [MOD b]",
-    "proof_status": "unverified",
-    "compiler_errors": []
+    "tested_bound": 3583,
+    "lean4_statement": "theorem prime_sq_mod_twelve (p : \u2115) (hp : Nat.Prime p) (hgt : p > 3) : p ^ 2 \u2261 1 [MOD 12]",
+    "proof_status": "proved",
+    "compiler_errors": [],
+    "retrieved_premises": [
+      "Nat.Prime.five_le_of_ne_two_of_ne_three",
+      "Nat.ModEq.pow_card_sub_one_eq_one",
+      "Nat.Prime.mul_eq_prime_sq_iff",
+      "Nat.totient_prime_pow",
+      "Nat.Prime.mod_two_eq_one_iff_ne_two",
+      "Nat.totient_prime"
+    ],
+    "gate_results": {
+      "vacuity_status": "consistent",
+      "plausible_status": "passed",
+      "novelty_status": "novel_or_non_trivial",
+      "already_in_mathlib": false,
+      "mathlib_exact_match": null
+    },
+    "already_in_mathlib": false,
+    "proof_script": "by\n  have hm2 : p % 2 = 1 := by\n    have h2 : \u00ac(2 \u2223 p) := fun h => by\n      have := (Nat.Prime.dvd_iff_eq hp (by decide)).mp h\n      omega\n    rw [Nat.dvd_iff_mod_eq_zero] at h2\n    omega\n  have hm3 : p % 3 = 1 \u2228 p % 3 = 2 := by\n    have h3 : \u00ac(3 \u2223 p) := fun h => by\n      have := (Nat.Prime.dvd_iff_eq hp (by decide)).mp h\n      omega\n    rw [Nat.dvd_iff_mod_eq_zero] at h3\n    have hlt : p % 3 < 3 := Nat.mod_lt p (by decide)\n    omega\n  have hmod : p ^ 2 % 12 = 1 := by\n    rw [Nat.pow_mod]\n    have hlt : p % 12 < 12 := Nat.mod_lt p (by decide)\n    interval_cases h : p % 12 <;> (try norm_num) <;> try omega\n  exact hmod",
+    "subgoal_pruning_history": [
+      {
+        "round": 1,
+        "event": "lean_compiler_error",
+        "errors": [
+          "omega could not prove the goal:\na possible counterexample may satisfy the constraints\n  a \u2265 1\nwhere\n a := \u2191p / 12",
+          "omega could not prove the goal:\na possible counterexample may satisfy the constraints\n  a \u2265 1\nwhere\n a := \u2191p / 12",
+          "omega could not prove the goal:\na possible counterexample may satisfy the constraints\n  a \u2265 1\nwhere\n a := \u2191p / 12"
+        ]
+      },
+      {
+        "round": 2,
+        "event": "lean_compiler_error",
+        "errors": [
+          "unsolved goals\ncase \u00ab0\u00bb\np : \u2115\nhp : Nat.Prime p\nhgt : p > 3\nh : p % 12 = 0\nhlt : 0 < 12\nthis : \u00ac2 \u2223 p\n\u22a2 0 ^ 2 % 12 = 1\n\ncase \u00ab1\u00bb\np : \u2115\nhp : Nat.Prime p\nhgt : p > 3\nh : p % 12 = 1\nhlt : 1 < 12\nthis : \u00ac2 \u2223 p\n\u22a2 1 ^ 2 % 12 = 1\n\ncase \u00ab2\u00bb\np : \u2115\nhp : Nat.Prime p\nhgt : p > 3\nh : p % 12 = 2\nhlt : 2 < 12\nthis : \u00ac2 \u2223 p\n\u22a2 2 ^ 2 % 12 = 1\n\ncase \u00ab3\u00bb\np : \u2115\nhp : Nat.Prime p\nhgt : p > 3\nh : p % 12 = 3\nhlt : 3 < 12\nthis : \u00ac2 \u2223 p\n\u22a2 3 ^ 2 % 12 = 1\n\ncase \u00ab4\u00bb\np : \u2115\nhp : Nat.Prime p\nhgt : p > 3\nh : p % 12 = 4\nhlt : 4 < 12\nthis : \u00ac2 \u2223 p\n\u22a2 4 ^ 2 % 12 = 1\n\ncase \u00ab5\u00bb\np : \u2115\nhp : Nat.Prime p\nhgt : p > 3\nh : p % 12 = 5\nhlt : 5 < 12\nthis : \u00ac2 \u2223 p\n\u22a2 5 ^ 2 % 12 = 1\n\ncase \u00ab6\u00bb\np : \u2115\nhp : Nat.Prime p\nhgt : p > 3\nh : p % 12 = 6\nhlt : 6 < 12\nthis : \u00ac2 \u2223 p\n\u22a2 6 ^ 2 % 12 = 1\n\ncase \u00ab7\u00bb\np : \u2115\nhp : Nat.Prime p\nhgt : p > 3\nh : p % 12 = 7\nhlt : 7 < 12\nthis : \u00ac2 \u2223 p\n\u22a2 7 ^ 2 % 12 = 1\n\ncase \u00ab8\u00bb\np : \u2115\nhp : Nat.Prime p\nhgt : p > 3\nh : p % 12 = 8\nhlt : 8 < 12\nthis : \u00ac2 \u2223 p\n\u22a2 8 ^ 2 % 12 = 1\n\ncase \u00ab9\u00bb\np : \u2115\nhp : Nat.Prime p\nhgt : p > 3\nh : p % 12 = 9\nhlt : 9 < 12\nthis : \u00ac2 \u2223 p\n\u22a2 9 ^ 2 % 12 = 1\n\ncase \u00ab10\u00bb\np : \u2115\nhp : Nat.Prime p\nhgt : p > 3\nh : p % 12 = 10\nhlt : 10 < 12\nthis : \u00ac2 \u2223 p\n\u22a2 10 ^ 2 % 12 = 1\n\ncase \u00ab11\u00bb\np : \u2115\nhp : Nat.Prime p\nhgt : p > 3\nh : p % 12 = 11\nhlt : 11 < 12\nthis : \u00ac2 \u2223 p\n\u22a2 11 ^ 2 % 12 = 1",
+          "unsolved goals\np : \u2115\nhp : Nat.Prime p\nhgt : p > 3\nhmod : p ^ 2 % 12 = 1\n\u22a2 p ^ 2 \u2261 1 [MOD 12]",
+          "unexpected token 'have'; expected command"
+        ]
+      },
+      {
+        "round": 3,
+        "event": "lean_compiler_error",
+        "errors": [
+          "No goals to be solved",
+          "unsolved goals\ncase \u00ab0\u00bb\np : \u2115\nhp : Nat.Prime p\nhgt : p > 3\nh : p % 12 = 0\nhlt : 0 < 12\nthis : \u00ac2 \u2223 p\n\u22a2 0 ^ 2 % 12 = 1",
+          "No goals to be solved"
+        ]
+      }
+    ]
   }
 ]

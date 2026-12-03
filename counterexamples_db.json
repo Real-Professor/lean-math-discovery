@@ -9,5 +9,39 @@
       "modulus": 9,
       "discrepancy": "2**(n-1) % 9 = 4 != 1"
     }
+  },
+  {
+    "conjecture_id": "CONJ_2026_001",
+    "informal_statement": "For any prime p > 3, the sum of the square of the factorial of (p-1) and the p-th power of 2 is congruent to 2 modulo p^2.",
+    "falsified_at": {
+      "p": 5,
+      "evaluated_left": 608,
+      "evaluated_right": 2,
+      "modulus": 25,
+      "discrepancy": "(factorial((p - 1)))**2 + 2**p % 25 = 8 != 2"
+    }
+  },
+  {
+    "conjecture_id": "CONJ_2026_002",
+    "informal_statement": "If p and q are distinct odd primes, then (p^(q-1) + q^(p-1)) is congruent to 2 modulo pq.",
+    "falsified_at": {
+      "p": 3,
+      "q": 5,
+      "evaluated_left": 106,
+      "evaluated_right": 2,
+      "modulus": 15,
+      "discrepancy": "p**(q - 1) + q**(p - 1) % 15 = 3 != 2"
+    }
+  },
+  {
+    "conjecture_id": "CONJ_2026_003",
+    "informal_statement": "For any prime p > 2, the product of the factorial of (p-1) and the sum (p + 1) is congruent to -1 modulo p^2.",
+    "falsified_at": {
+      "p": 5,
+      "evaluated_left": 144,
+      "evaluated_right": -1,
+      "modulus": 25,
+      "discrepancy": "factorial((p - 1)) * (p + 1) % 25 = 19 != 24"
+    }
   }
 ]

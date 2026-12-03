@@ -1,0 +1,66 @@
+
+======================================================================
+  CLOSED-LOOP MATHEMATICAL DISCOVERY PIPELINE (LEAN 4)
+======================================================================
+Timestamp: 2026-12-03 18:36:34
+Strategy: rag_retrieval | Target Conjectures: 3
+LLM Engine: GEMINI (gemini-3.5-flash-lite)
+
+[Stage 1] Verifying Knowledge Base & ChromaDB Premise Index
+--------------------------------------------------
+ChromaDB store verified at 'chroma_db' (collections: number_theory_kb, mathlib_premises).
+
+[Stage 2] Generating Mathematical Candidate Conjectures
+--------------------------------------------------
+Retrieved 3 context seeds for query: "modular congruences prime squares divisibility"
+  * [KB_NT_006] Chinese Remainder Theorem: If m and n are coprime positive integers, then for any integers a and b there exists a unique solution x modulo mn satisfying x ≡ a (mod m) and x ≡ b (mod n).
+  * [KB_NT_003] Wilson's Theorem: A natural number n > 1 is prime if and only if (n-1)! ≡ -1 (mod n).
+  * [KB_NT_001] Fermat's Little Theorem: If p is prime and a is an integer coprime to p, then a^(p-1) ≡ 1 (mod p).
+Generated conjectures using gemini (gemini-3.5-flash-lite)
+Successfully formulated 3 candidate conjectures:
+  (1) [CONJ_2026_001] "For any prime p > 3, the expression p^2 - 1 is always divisible by 24."
+  (2) [CONJ_2026_002] "For any prime p > 5, the expression p^4 - 1 is always divisible by 240."
+  (3) [CONJ_2026_003] "For any prime p > 3, p^2 is congruent to 1 modulo 12."
+
+[Stage 3] Empirical Counterexample Testing (SymPy)
+--------------------------------------------------
+Testing bounds: primes p <= 10000, integers N <= 1000, max samples = 500
+Loaded 3 conjectures from 'conjectures_master.json'.
+Testing bounds: max_prime=10000, max_n=1000, max_samples_per_conj=500
+
+Evaluating [CONJ_2026_001]: "For any prime p > 3, the expression p^2 - 1 is always divisible by 24."
+  -> EMPIRICALLY PLAUSIBLE (tested bound: 3583)
+
+Evaluating [CONJ_2026_002]: "For any prime p > 5, the expression p^4 - 1 is always divisible by 240."
+  -> EMPIRICALLY PLAUSIBLE (tested bound: 3593)
+
+Evaluating [CONJ_2026_003]: "For any prime p > 3, p^2 is congruent to 1 modulo 12."
+  -> EMPIRICALLY PLAUSIBLE (tested bound: 3583)
+
+Saved updated conjectures to 'conjectures_master.json'.
+Saved 4 counterexamples to 'counterexamples_db.json'.
+
+Summary: 3 sound / empirically plausible, 0 refuted.
+
+[Stage 4] Lean 4 Gate (Vacuity/Plausible/exact?), Premise RAG & Subgoal Proof Search
+--------------------------------------------------
+Loaded 3 conjectures from 'conjectures_master.json'.
+Lean 4 Environment: Mathlib available = True
+
+Processing [CONJ_2026_001]: "For any prime p > 3, the expression p^2 - 1 is always divisible by 24."
+  [Upgrade 4 RAG] Retrieved Mathlib4 premises: Nat.Prime.dvd_iff_eq, Nat.Prime.five_le_of_ne_two_of_ne_three, Nat.Coprime.mul_dvd_of_dvd_of_dvd, Nat.Prime.coprime_iff_not_dvd, Nat.Prime.dvd_of_dvd_pow
+    [Stage 4A Planner] Proposed 8 `have` subgoals via gemini (gemini-3.5-flash-lite)
+    [Stage 4A Planner] Proposed 4 `have` subgoals via gemini (gemini-3.5-flash-lite)
+    [Stage 4A Planner] Proposed 13 `have` subgoals via gemini (gemini-3.5-flash-lite)
+  -> RESULT: UNPROVED (passed Stage 3B gates, proof left as sorry)
+
+Processing [CONJ_2026_002]: "For any prime p > 5, the expression p^4 - 1 is always divisible by 240."
+  [Upgrade 4 RAG] Retrieved Mathlib4 premises: Nat.Prime.dvd_iff_eq, Nat.Prime.five_le_of_ne_two_of_ne_three, Nat.Prime.dvd_of_dvd_pow, Nat.Prime.coprime_iff_not_dvd, Nat.totient_mul_of_prime_of_not_dvd
+    [Stage 4A Planner] Proposed 9 `have` subgoals via gemini (gemini-3.5-flash-lite)
+    [Stage 4A Planner] Proposed 14 `have` subgoals via gemini (gemini-3.5-flash-lite)
+    [Stage 4A Planner] Proposed 13 `have` subgoals via gemini (gemini-3.5-flash-lite)
+  -> RESULT: UNPROVED (passed Stage 3B gates, proof left as sorry)
+
+Processing [CONJ_2026_003]: "For any prime p > 3, p^2 is congruent to 1 modulo 12."
+  [Upgrade 4 RAG] Retrieved Mathlib4 premises: Nat.Prime.five_le_of_ne_two_of_ne_three, Nat.ModEq.pow_card_sub_one_eq_one, Nat.Prime.mul_eq_prime_sq_iff, Nat.totient_prime_pow, Nat.Prime.mod_two_eq_one_iff_ne_two
+    [Stage 4A Planner] Proposed 11 `have` subgoals via gemini (gemini-3.5-flash-lite)

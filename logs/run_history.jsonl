@@ -1,0 +1,1 @@
+{"timestamp": "2026-12-03T18:22:09.995254", "strategy": "rag_retrieval", "provider": "none", "model": "offline", "total": 2, "empirically_plausible": 2, "refuted_sympy": 0, "proved": 0, "already_in_mathlib": 0, "gate_rejected": 0, "unproved": 2, "type_errors": 0, "runtime_seconds": 126.1, "log_file": "logs\\run_20261203_182003.log"}

@@ -1,0 +1,86 @@
+
+======================================================================
+  CLOSED-LOOP MATHEMATICAL DISCOVERY PIPELINE (LEAN 4)
+======================================================================
+Timestamp: 2026-12-03 18:20:03
+Strategy: rag_retrieval | Target Conjectures: 2
+LLM Engine: Offline Heuristic Generator (No GEMINI_API_KEY / OPENAI_API_KEY detected)
+
+[Stage 1] Verifying Knowledge Base & ChromaDB Premise Index
+--------------------------------------------------
+ChromaDB store verified at 'chroma_db' (collections: number_theory_kb, mathlib_premises).
+
+[Stage 2] Generating Mathematical Candidate Conjectures
+--------------------------------------------------
+Retrieved 3 context seeds for query: "modular congruences prime squares divisibility"
+  * [KB_NT_006] Chinese Remainder Theorem: If m and n are coprime positive integers, then for any integers a and b there exists a unique solution x modulo mn satisfying x ≡ a (mod m) and x ≡ b (mod n).
+  * [KB_NT_003] Wilson's Theorem: A natural number n > 1 is prime if and only if (n-1)! ≡ -1 (mod n).
+  * [KB_NT_001] Fermat's Little Theorem: If p is prime and a is an integer coprime to p, then a^(p-1) ≡ 1 (mod p).
+Generating candidate conjectures via structured number theory generator...
+Successfully formulated 2 candidate conjectures:
+  (1) [CONJ_2026_182004_001] "For any prime p > 3, p^2 - 1 is divisible by 24."
+  (2) [CONJ_2026_182004_002] "For any odd prime p, 2^(p-1) ≡ 1 (mod p)."
+
+[Stage 3] Empirical Counterexample Testing (SymPy)
+--------------------------------------------------
+Testing bounds: primes p <= 1000, integers N <= 500, max samples = 50
+Loaded 2 conjectures from 'conjectures_master.json'.
+Testing bounds: max_prime=1000, max_n=500, max_samples_per_conj=50
+
+Evaluating [CONJ_2026_182004_001]: "For any prime p > 3, p^2 - 1 is divisible by 24."
+  -> EMPIRICALLY PLAUSIBLE (tested bound: 239)
+
+Evaluating [CONJ_2026_182004_002]: "For any odd prime p, 2^(p-1) ≡ 1 (mod p)."
+  -> EMPIRICALLY PLAUSIBLE (tested bound: 233)
+
+Saved updated conjectures to 'conjectures_master.json'.
+Saved 4 counterexamples to 'counterexamples_db.json'.
+
+Summary: 2 sound / empirically plausible, 0 refuted.
+
+[Stage 4] Lean 4 Gate (Vacuity/Plausible/exact?), Premise RAG & Subgoal Proof Search
+--------------------------------------------------
+Loaded 2 conjectures from 'conjectures_master.json'.
+Lean 4 Environment: Mathlib available = True
+
+Processing [CONJ_2026_182004_001]: "For any prime p > 3, p^2 - 1 is divisible by 24."
+  [Upgrade 4 RAG] Retrieved Mathlib4 premises: Nat.Prime.five_le_of_ne_two_of_ne_three, Nat.ModEq.pow_card_sub_one_eq_one, Nat.Prime.dvd_iff_eq, Nat.totient_prime, Nat.Prime.eq_two_or_odd
+  [Stage 3B Gate] Vacuity=consistent | Plausible=passed
+  [Stage 3B Gate] Novelty Check (`exact?`): Passed (not a 1-line Mathlib lemma)
+  Attempting 1-step tactic sweep: 'first | omega | ring | decide'...
+  -> 1-step tactics did not close the proof.
+  [Stage 4A] Offline mode (no LLM key): skipping LLM subgoal decomposition.
+  -> RESULT: UNPROVED (passed Stage 3B gates, proof left as sorry)
+
+Processing [CONJ_2026_182004_002]: "For any odd prime p, 2^(p-1) ≡ 1 (mod p)."
+  [Upgrade 4 RAG] Retrieved Mathlib4 premises: Nat.Prime.mod_two_eq_one_iff_ne_two, Nat.Prime.eq_two_or_odd, Nat.ModEq.pow_card_sub_one_eq_one, Nat.totient_prime_pow, Nat.totient_prime_pow_succ
+  [Stage 3B Gate] Vacuity=consistent | Plausible=passed
+  [Stage 3B Gate] Novelty Check (`exact?`): Passed (not a 1-line Mathlib lemma)
+  Attempting 1-step tactic sweep: 'first | omega | ring | decide'...
+  -> 1-step tactics did not close the proof.
+  [Stage 4A] Offline mode (no LLM key): skipping LLM subgoal decomposition.
+  -> RESULT: UNPROVED (passed Stage 3B gates, proof left as sorry)
+Updated conjectures saved to 'conjectures_master.json'.
+Exported 2 autoformalized theorems to 'math_discovery/MathDiscovery/Theorems.lean'.
+
+Phase 4 Summary: 0 proved (0 already in Mathlib), 2 unproved, 0 gate-rejected, 0 type errors.
+
+======================================================================
+  EXECUTION SUMMARY REPORT
+======================================================================
+Total Conjectures Processed : 2
+  * Empirically Plausible   : 2 (100.0%)
+  * Refuted (SymPy)         : 0 (0.0%)
+Lean 4 Gate & Verification:
+  * Formally Proved (Total) : 0 (Already in Mathlib via exact?: 0)
+  * Gate-Rejected (Lean)    : 0 (Vacuous / Lean Plausible CE)
+  * Valid Syntax (Open)     : 2
+  * Type/Elaboration Errors : 0
+Output Artifacts:
+  * Conjectures Database    : C:\Users\Kavish\OneDrive\Desktop\Thesis\conjectures_master.json
+  * Counterexamples Log     : C:\Users\Kavish\OneDrive\Desktop\Thesis\counterexamples_db.json
+  * Lean 4 Formal Theorems  : C:\Users\Kavish\OneDrive\Desktop\Thesis\math_discovery\MathDiscovery\Theorems.lean
+  * Pipeline Run Log        : C:\Users\Kavish\OneDrive\Desktop\Thesis\logs\run_20261203_182003.log
+Total Pipeline Runtime      : 126.10 seconds
+======================================================================
+
