@@ -58,6 +58,8 @@ DEFAULT_IMPORTS = [
     "import Mathlib.Data.Nat.Totient",
     "import Mathlib.Tactic.Ring",
     "import Mathlib.Tactic.Linarith",
+    "import Mathlib.Tactic.NormNum",
+    "import Mathlib.Tactic.IntervalCases",
 ]
 
 CORE_FALLBACK_HEADER = """
@@ -82,11 +84,12 @@ def load_conjectures(filepath: str) -> List[Dict[str, Any]]:
         return json.load(f)
 
 
-def save_conjectures(conjectures: List[Dict[str, Any]], filepath: str):
+def save_conjectures(conjectures: List[Dict[str, Any]], filepath: str, quiet: bool = False):
     """Saves conjecture records to a JSON file."""
     with open(filepath, "w", encoding="utf-8") as f:
         json.dump(conjectures, f, indent=2)
-    print(f"Updated conjectures saved to '{filepath}'.")
+    if not quiet:
+        print(f"Updated conjectures saved to '{filepath}'.")
 
 
 def get_cached_lean_path(working_dir: Optional[str]) -> Optional[str]:
@@ -268,6 +271,7 @@ def autoformalize_with_llm(
     model: Optional[str] = None,
     few_shot_seeds: Optional[List[Dict[str, Any]]] = None,
     retrieved_premises: Optional[List[Dict[str, Any]]] = None,
+    error_feedback: Optional[List[str]] = None,
 ) -> Optional[str]:
     """
     Translates an informal mathematical statement into a typed Lean 4 theorem signature
@@ -278,10 +282,13 @@ def autoformalize_with_llm(
 
     system_instruction = (
         "You are an expert formal mathematician specializing in Lean 4 and Mathlib4. "
-        "Translate informal Elementary Number Theory conjectures into valid Lean 4 theorem signatures. "
-        "Beware of Lean 4 natural number truncated subtraction: enforce appropriate hypotheses (e.g. p > 0 or b <= a) "
-        "so subtraction on ℕ does not silently truncate to 0. "
-        "Output ONLY the theorem declaration line without markdown or explanations, e.g. "
+        "Translate informal Elementary Number Theory conjectures into valid Lean 4 theorem signatures.\n"
+        "RULES:\n"
+        "1. Use ONLY notations from `Mathlib.Data.Nat.Basic`, `Mathlib.Data.Nat.Prime.Basic`, `Mathlib.Data.Nat.ModEq`, and `Mathlib.Data.Nat.Totient`.\n"
+        "2. Quantify variables over `ℕ`, use explicit `(hp : Nat.Prime p)` (NEVER `[Fact p.Prime]`), and use `≡ ... [MOD ...]` (NEVER `[ZMOD ...]`).\n"
+        "3. Beware of Lean 4 natural number truncated subtraction: enforce appropriate hypotheses (e.g. p > 3) "
+        "so subtraction on ℕ does not silently truncate to 0.\n"
+        "4. Output ONLY the theorem declaration line without markdown or explanations, e.g. "
         "'theorem prime_example (p : ℕ) (hp : Nat.Prime p) : ...' "
         "Do NOT include proofs, ':= by', or 'sorry'."
     )
@@ -291,6 +298,9 @@ def autoformalize_with_llm(
         f"Informal Statement: {informal}\n"
         f"Test Variables: {json.dumps(test_vars)}\n"
     )
+
+    if error_feedback:
+        prompt += f"\nPrevious Lean 4 statement `{conjecture.get('lean4_statement', '')}` failed with compiler error(s):\n" + "\n".join(error_feedback[:2]) + "\nFix the Lean 4 signature.\n"
 
     if retrieved_premises:
         prompt += "\n" + _format_premises_block(retrieved_premises) + "\n"
@@ -591,6 +601,7 @@ def propose_subgoal_proof_with_llm(
     provider: Optional[str] = None,
     api_key: Optional[str] = None,
     model: Optional[str] = None,
+    temperature: float = 0.0,
 ) -> Tuple[List[Dict[str, str]], Optional[str]]:
     """
     Stage 4A: Prompts LLM to decompose a Lean 4 theorem into intermediate `have` subgoals
@@ -602,18 +613,35 @@ def propose_subgoal_proof_with_llm(
 
     system_instruction = (
         "You are an expert Lean 4 + Mathlib4 formal theorem prover. "
-        "Your task is to prove an Elementary Number Theory theorem by decomposing it into 2 to 5 intermediate `have` subgoals, "
-        "each closed by Lean 4 tactics (`omega`, `ring`, `linarith`, `nlinarith`, `decide`, `rcases`, `rw`, `exact`, `simp`, `Nat.pow_mod`, `Nat.dvd_of_mod_eq_zero`, etc.).\n"
+        "Prove the Elementary Number Theory theorem cleanly using 3 to 7 concise `have` subgoals.\n"
         "IMPORTANT CONSTRAINTS:\n"
-        "1. Imported modules are ONLY:\n"
+        "1. Available imports ONLY:\n"
         "   Mathlib.Data.Nat.Basic, Mathlib.Data.Nat.Prime.Basic, Mathlib.Data.Nat.ModEq, "
-        "   Mathlib.Data.Nat.Totient, Mathlib.Tactic.Ring, Mathlib.Tactic.Linarith.\n"
-        "2. Do NOT use `sorry` or `admit`.\n"
-        "3. `omega` only handles linear arithmetic; use `Nat.pow_mod` / `rcases` on finite remainders / `nlinarith` / Mathlib lemmas for nonlinear terms like `p^2`.\n"
-        "4. Return STRICT JSON matching:\n"
+        "   Mathlib.Data.Nat.Totient, Mathlib.Tactic.Ring, Mathlib.Tactic.Linarith, "
+        "   Mathlib.Tactic.NormNum, Mathlib.Tactic.IntervalCases.\n"
+        "2. Do NOT use `sorry` or `admit`, and NEVER invent constants like `Nat.sub_mod` (it does NOT exist).\n"
+        "3. `Nat.dvd_iff_mod_eq_zero` has IMPLICIT arguments: write `rw [Nat.dvd_iff_mod_eq_zero] at h` with NO extra arguments.\n"
+        "4. `omega` ONLY reads `%` (modulo), NOT `∣` (`¬2 ∣ p`) and NOT powers (`p^2`). Always convert EVERY `¬(d ∣ p)` to `p % d ≠ 0` FIRST!\n"
+        "5. Follow these VERIFIED Lean 4.35 templates:\n"
+        "   - Prime non-divisibility -> modulo hypothesis (`omega` readable):\n"
+        "     `have hm2 : p % 2 = 1 := by have h2 : ¬(2 ∣ p) := fun h => by have := (Nat.Prime.dvd_iff_eq hp (by decide)).mp h; omega; rw [Nat.dvd_iff_mod_eq_zero] at h2; omega`\n"
+        "     `have hm3 : p % 3 ≠ 0 := by have h3 : ¬(3 ∣ p) := fun h => by have := (Nat.Prime.dvd_iff_eq hp (by decide)).mp h; omega; rw [Nat.dvd_iff_mod_eq_zero] at h3; exact h3`\n"
+        "   - Power positivity: `have hpos : 1 ≤ p ^ k := Nat.one_le_pow k p (by omega)`\n"
+        "   - Modular power reduction (use `(try norm_num at *); (try omega)` to avoid `No goals to be solved`):\n"
+        "     ```lean\n"
+        "     have hmod : p ^ 2 % 24 = 1 := by\n"
+        "       rw [Nat.pow_mod]\n"
+        "       have hlt : p % 24 < 24 := Nat.mod_lt p (by decide)\n"
+        "       interval_cases h : p % 24 <;> (try norm_num) <;> try omega\n"
+        "     ```\n"
+        "   - Closing `M ∣ (p ^ k - 1)` once `p ^ k % M = 1` and `1 ≤ p ^ k`: `exact Nat.dvd_of_mod_eq_zero (by omega)`.\n"
+        "   - Closing `[MOD m]`: `change a % m = b % m; rw [Nat.pow_mod]; have hlt : p % m < m := Nat.mod_lt p (by decide); interval_cases h : p % m <;> (try norm_num) <;> try omega`.\n"
+        "   - Closing `a * b ∣ c` for coprime factors (`24 = 8 * 3`, `240 = 16 * 15`):\n"
+        "     `exact (by decide : Nat.Coprime 16 15).mul_dvd_of_dvd_of_dvd hd16 hd15`\n"
+        "6. Return STRICT JSON matching:\n"
         "{\n"
         '  "subgoals": [{"name": "h1", "statement": "p % 2 = 1"}],\n'
-        '  "proof_body": "have h1 : p % 2 = 1 := by ...\\n..."\n'
+        '  "proof_body": "have hm2 : p % 2 = 1 := by ...\\n..."\n'
         "}"
     )
 
@@ -632,7 +660,7 @@ def propose_subgoal_proof_with_llm(
         provider=provider,
         api_key=api_key,
         model=model,
-        temperature=0.2,
+        temperature=temperature,
     )
     if not isinstance(data, dict):
         return [], None
@@ -751,6 +779,7 @@ def attempt_subgoal_decomposition_proof(
         if verbose:
             print(f"  [Stage 4A] Subgoal Decomposition Round {rnd}/{max_rounds}...", flush=True)
 
+        round_temp = 0.0 if rnd == 1 else min(0.25, 0.1 * rnd)
         subgoals, proof_body = propose_subgoal_proof_with_llm(
             conjecture=conjecture,
             stmt_clean=stmt_clean,
@@ -759,6 +788,7 @@ def attempt_subgoal_decomposition_proof(
             provider=provider,
             api_key=api_key,
             model=model,
+            temperature=round_temp,
         )
         if not proof_body:
             if verbose:
@@ -782,6 +812,11 @@ def attempt_subgoal_decomposition_proof(
             )
             if not all_ok and falsified:
                 ce_info = falsified["counterexample"]
+                print(
+                    f"    [Stage 4B Round {rnd} Pruner] PRUNED `{falsified['subgoal_name']} : {falsified['subgoal_statement']}` "
+                    f"({falsified['pruned_by']}: {ce_info.get('discrepancy', ce_info)})",
+                    flush=True,
+                )
                 pruning_history.append({"round": rnd, "event": "subgoal_pruned", **falsified})
                 feedback = (
                     f"Your intermediate subgoal `have {falsified['subgoal_name']} : {falsified['subgoal_statement']}` is FALSE!\n"
@@ -798,17 +833,56 @@ def attempt_subgoal_decomposition_proof(
         sorry_warns = [m.get("data", "") for m in msgs if m.get("severity") == "warning" and "sorry" in m.get("data", "")]
 
         if ret == 0 and not errors and not sorry_warns:
-            if verbose:
-                print(f"  -> [Stage 4] PROVED via {len(subgoals)}-step `have` decomposition (Round {rnd})!", flush=True)
+            print(f"  -> [Stage 4] PROVED via {len(subgoals)}-step `have` decomposition (Round {rnd})!", flush=True)
             return "proved", f"by\n{indented_body}", [], pruning_history
 
         if not errors:
             errors = [stderr.strip()] if stderr else [f"Lean failed with exit code {ret}"]
         last_errors = errors
         pruning_history.append({"round": rnd, "event": "lean_compiler_error", "errors": errors[:3]})
-        feedback = "Lean 4 compiler reported the following errors on your proof:\n" + "\n".join(errors[:3])
-        if verbose:
-            print(f"    [Stage 4 Lean Feedback] {errors[0][:140]}", flush=True)
+
+        err_blob = "\n".join(errors[:3])
+        hints = []
+        if "Unknown constant `Nat.sub_mod`" in err_blob:
+            hints.append(
+                "HINT: `Nat.sub_mod` does NOT exist in Mathlib4. Instead prove `have hmod : p ^ k % M = 1 := by ...` "
+                "and `have hpos : 1 ≤ p ^ k := Nat.one_le_pow k p (by omega)`, then `exact Nat.dvd_of_mod_eq_zero (by omega)`."
+            )
+        if "Function expected at" in err_blob and "Nat.dvd_iff_mod_eq_zero" in err_blob:
+            hints.append(
+                "HINT: `Nat.dvd_iff_mod_eq_zero` has implicit arguments `{m n}`; write `rw [Nat.dvd_iff_mod_eq_zero] at h` "
+                "with NO positional arguments."
+            )
+        if "No goals to be solved" in err_blob:
+            hints.append(
+                "HINT: `No goals to be solved` happens when `<;> omega` runs on a branch already closed by `norm_num`. "
+                "Use `interval_cases h : p % M <;> (try norm_num) <;> try omega`."
+            )
+        if "interval_cases failed" in err_blob and "upper bound" in err_blob:
+            hints.append("HINT: Add `have hlt : p % M < M := Nat.mod_lt p (by decide)` right before `interval_cases h : p % M`.")
+        if "Did not find an occurrence of the pattern" in err_blob and "% ?n" in err_blob:
+            hints.append("HINT: Prove `have hmod : p ^ k % M = 1 := by rw [Nat.pow_mod]; ...` FIRST before proving `(p ^ k - 1) % M = 0`.")
+        if "unsolved goals" in err_blob and "∣" in err_blob and ("interval_cases" in proof_body or "% " in err_blob):
+            hints.append(
+                "HINT: `omega` cannot use `¬(2 ∣ p)` or `¬(3 ∣ p)` directly! Rewrite them via "
+                "`rw [Nat.dvd_iff_mod_eq_zero] at h2` so `p % 2 = 1` and `p % 3 ≠ 0` are in context BEFORE `interval_cases`."
+            )
+        if "omega could not prove" in err_blob and "^" in (proof_body + stmt_clean):
+            hints.append(
+                "HINT: `omega` cannot handle powers (`^`). Use `rw [Nat.pow_mod]` + "
+                "`have hlt : p % M < M := Nat.mod_lt p (by decide)` + "
+                "`interval_cases h : p % M <;> (try norm_num) <;> try omega`."
+            )
+        if ("linarith failed" in err_blob or "nlinarith" in err_blob) and "^" in proof_body:
+            hints.append("HINT: For `1 ≤ p ^ k`, use `Nat.one_le_pow k p (by omega)` instead of `linarith`/`nlinarith`.")
+        if "Nat.Prime.dvd_iff_eq" in proof_body and "type mismatch" in err_blob:
+            hints.append("HINT: `(Nat.Prime.dvd_iff_eq hp (by decide)).mp h` yields `p = a` (not `a = p`); just pass `; omega`.")
+
+        feedback = "Lean 4 compiler reported errors on your proof:\n" + err_blob
+        if hints:
+            feedback += "\n" + "\n".join(hints)
+        first_err_line = errors[0].replace("\n", " | ")[:140]
+        print(f"    [Stage 4 Round {rnd} Compiler Error] {first_err_line}", flush=True)
 
     return "unproved", "by sorry", last_errors, pruning_history
 
@@ -873,9 +947,10 @@ def process_autoformalization(
             if retrieved_premises:
                 print(f"  [Upgrade 4 RAG] Retrieved Mathlib4 premises: {', '.join(c['retrieved_premises'][:5])}", flush=True)
 
-        # Obtain or refine Lean 4 statement
+        # Obtain or normalize Lean 4 statement (re-autoformalize if missing or uses unimported [ZMOD]/[Fact])
         lean_stmt = c.get("lean4_statement")
-        if (not lean_stmt or use_llm) and use_llm:
+        needs_formalization = (not lean_stmt) or ("[ZMOD" in lean_stmt) or ("[Fact" in lean_stmt)
+        if needs_formalization and use_llm:
             print("  Querying LLM for autoformalization...", flush=True)
             new_stmt = autoformalize_with_llm(
                 c,
@@ -902,6 +977,27 @@ def process_autoformalization(
                 working_dir=working_dir,
                 verbose=verbose,
             )
+            # If signature had an elaboration error and LLM is available, attempt one autoformalization repair
+            if gate_report.get("rejection_reason") == "type_error" and use_llm:
+                print("  Elaboration error on initial signature; repairing with LLM...", flush=True)
+                repaired_stmt = autoformalize_with_llm(
+                    c,
+                    provider=provider,
+                    api_key=api_key,
+                    model=model,
+                    retrieved_premises=retrieved_premises,
+                    error_feedback=gate_report.get("compiler_errors"),
+                )
+                if repaired_stmt:
+                    lean_stmt = repaired_stmt
+                    c["lean4_statement"] = repaired_stmt
+                    print(f"  Repaired signature: {lean_stmt}", flush=True)
+                    gate_report = run_lean_soundness_gates(
+                        lean_stmt,
+                        use_mathlib=mathlib_ready,
+                        working_dir=working_dir,
+                        verbose=verbose,
+                    )
             c["gate_results"] = {
                 "vacuity_status": gate_report["vacuity_status"],
                 "plausible_status": gate_report["plausible_status"],
@@ -922,6 +1018,7 @@ def process_autoformalization(
                 else:
                     rejected_gate_count += 1
                     print(f"  -> RESULT: REJECTED BY STAGE 3B GATE ({reason})", flush=True)
+                save_conjectures(conjectures, output_file, quiet=True)
                 continue
 
             # Flag if `exact?` already solved it in 1 line
@@ -939,6 +1036,7 @@ def process_autoformalization(
                     "statement": clean_statement_syntax(lean_stmt),
                     "script": c["proof_script"],
                 })
+                save_conjectures(conjectures, output_file, quiet=True)
                 continue
 
         # Stage 4 Step 1: Fast 1-step tactic sweep
@@ -992,11 +1090,12 @@ def process_autoformalization(
             "statement": clean_statement_syntax(lean_stmt),
             "script": c["proof_script"],
         })
+        save_conjectures(conjectures, output_file, quiet=True)
 
     save_conjectures(conjectures, output_file)
 
     header = "\n".join(DEFAULT_IMPORTS) + "\n\n" if mathlib_ready else CORE_FALLBACK_HEADER + "\n\n"
-    lean_content = f"{header}/--\n  Generated by AI Mathematical Conjecture Formalizer\n  Target Domain: Elementary Number Theory\n--/\n\n"
+    lean_content = f"{header}/-\n  Generated by AI Mathematical Conjecture Formalizer\n  Target Domain: Elementary Number Theory\n-/\n\n"
     for entry in lean_file_entries:
         lean_content += f"/--\n  ID: {entry['id']}\n  Informal: {entry['informal']}\n--/\n"
         lean_content += f"{entry['statement']} := {entry['script']}\n\n"
@@ -1031,7 +1130,7 @@ def main():
     parser.add_argument("--target_id", type=str, default=None, help="Target specific conjecture ID")
     parser.add_argument("--tactics", type=str, default="omega,ring,decide,rfl,linarith,aesop", help="Comma-separated Lean 4 1-step tactics")
     parser.add_argument("--provider", type=str, default="auto", choices=["auto", "gemini", "openai"], help="LLM provider: gemini, openai, or auto")
-    parser.add_argument("--model", type=str, default=None, help="LLM model name (e.g. gemini-3.8-flash or gpt-4o-mini)")
+    parser.add_argument("--model", type=str, default=None, help="LLM model name (e.g. gemini-3.5-flash-lite or gpt-4o-mini)")
     parser.add_argument("--api_key", type=str, default=None, help="Explicit API key for Gemini or OpenAI")
     parser.add_argument("--verbose", action="store_true", help="Print verbose compiler diagnostics")
 

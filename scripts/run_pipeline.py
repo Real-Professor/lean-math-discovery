@@ -38,7 +38,7 @@ try:
     )
     from scripts.evaluate_empirical import run_empirical_evaluation
     from scripts.autoformalize import process_autoformalization
-    from scripts.llm_client import detect_provider
+    from scripts.llm_client import detect_provider, DEFAULT_GEMINI_MODEL
 except ImportError:
     from index_kb import index_knowledge_base, index_mathlib_premises
     from generate_conjectures import (
@@ -48,7 +48,7 @@ except ImportError:
     )
     from evaluate_empirical import run_empirical_evaluation
     from autoformalize import process_autoformalization
-    from llm_client import detect_provider
+    from llm_client import detect_provider, DEFAULT_GEMINI_MODEL
 
 
 def print_banner(title: str):
@@ -59,6 +59,26 @@ def print_banner(title: str):
 def print_step(step_num: int, title: str):
     print(f"\n[Stage {step_num}] {title}", flush=True)
     print("-" * 50, flush=True)
+
+
+class _TeeStream:
+    """Mirrors output simultaneously to console stream and a run log file."""
+
+    def __init__(self, stream: Any, log_file: Any):
+        self._stream = stream
+        self._log_file = log_file
+
+    def write(self, data: str) -> int:
+        self._stream.write(data)
+        self._log_file.write(data)
+        return len(data)
+
+    def flush(self):
+        self._stream.flush()
+        self._log_file.flush()
+
+    def isatty(self) -> bool:
+        return getattr(self._stream, "isatty", lambda: False)()
 
 
 def run_pipeline(
@@ -81,7 +101,74 @@ def run_pipeline(
     skip_gates: bool = False,
     max_subgoal_rounds: int = 3,
     append: bool = False,
-    verbose: bool = False
+    verbose: bool = False,
+    log_dir: str = "logs",
+):
+    os.makedirs(log_dir, exist_ok=True)
+    run_stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    run_log_path = os.path.join(log_dir, f"run_{run_stamp}.log")
+    history_path = os.path.join(log_dir, "run_history.jsonl")
+
+    orig_stdout, orig_stderr = sys.stdout, sys.stderr
+    log_fp = open(run_log_path, "w", encoding="utf-8", errors="replace")
+    sys.stdout = _TeeStream(orig_stdout, log_fp)
+    sys.stderr = _TeeStream(orig_stderr, log_fp)
+    try:
+        _run_pipeline_impl(
+            count=count,
+            strategy=strategy,
+            query=query,
+            kb_path=kb_path,
+            db_dir=db_dir,
+            conjectures_file=conjectures_file,
+            counterexamples_file=counterexamples_file,
+            lean_file=lean_file,
+            working_dir=working_dir,
+            provider=provider,
+            model=model,
+            api_key=api_key,
+            max_prime=max_prime,
+            max_n=max_n,
+            samples=samples,
+            tactics=tactics,
+            skip_gates=skip_gates,
+            max_subgoal_rounds=max_subgoal_rounds,
+            append=append,
+            verbose=verbose,
+            run_log_path=run_log_path,
+            history_path=history_path,
+        )
+    finally:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        sys.stdout = orig_stdout
+        sys.stderr = orig_stderr
+        log_fp.close()
+
+
+def _run_pipeline_impl(
+    count: int = 3,
+    strategy: str = "rag_retrieval",
+    query: str = "modular congruences prime squares divisibility",
+    kb_path: str = "knowledge_base.jsonl",
+    db_dir: str = "chroma_db",
+    conjectures_file: str = "conjectures_master.json",
+    counterexamples_file: str = "counterexamples_db.json",
+    lean_file: str = "math_discovery/MathDiscovery/Theorems.lean",
+    working_dir: str = "math_discovery",
+    provider: str = "auto",
+    model: Optional[str] = None,
+    api_key: Optional[str] = None,
+    max_prime: int = 10000,
+    max_n: int = 1000,
+    samples: int = 500,
+    tactics: str = "omega,ring,decide,rfl,linarith,aesop",
+    skip_gates: bool = False,
+    max_subgoal_rounds: int = 3,
+    append: bool = False,
+    verbose: bool = False,
+    run_log_path: str = "",
+    history_path: str = "",
 ):
     start_time = time.time()
     print_banner("CLOSED-LOOP MATHEMATICAL DISCOVERY PIPELINE (LEAN 4)")
@@ -93,7 +180,7 @@ def run_pipeline(
     # -------------------------------------------------------------
     prov, effective_key = detect_provider(provider if provider != "auto" else None, api_key)
     if prov != "none":
-        model_display = model or ("gemini-3.8-flash" if prov == "gemini" else "gpt-4o-mini")
+        model_display = model or (DEFAULT_GEMINI_MODEL if prov == "gemini" else "gpt-4o-mini")
         print(f"LLM Engine: {prov.upper()} ({model_display})")
     else:
         print("LLM Engine: Offline Heuristic Generator (No GEMINI_API_KEY / OPENAI_API_KEY detected)")
@@ -253,8 +340,30 @@ def run_pipeline(
     print(f"  * Conjectures Database    : {os.path.abspath(conjectures_file)}")
     print(f"  * Counterexamples Log     : {os.path.abspath(counterexamples_file)}")
     print(f"  * Lean 4 Formal Theorems  : {os.path.abspath(lean_out)}")
+    if run_log_path:
+        print(f"  * Pipeline Run Log        : {os.path.abspath(run_log_path)}")
     print(f"Total Pipeline Runtime      : {elapsed:.2f} seconds")
     print("=" * 70 + "\n", flush=True)
+
+    if history_path:
+        summary_rec = {
+            "timestamp": datetime.datetime.now().isoformat(),
+            "strategy": strategy,
+            "provider": prov,
+            "model": model or (DEFAULT_GEMINI_MODEL if prov == "gemini" else ("gpt-4o-mini" if prov == "openai" else "offline")),
+            "total": total_candidates,
+            "empirically_plausible": plausible_count,
+            "refuted_sympy": refuted_count,
+            "proved": proved_count,
+            "already_in_mathlib": known_mathlib_count,
+            "gate_rejected": gate_rejected_count,
+            "unproved": unproved_count,
+            "type_errors": type_err_count,
+            "runtime_seconds": round(elapsed, 2),
+            "log_file": run_log_path,
+        }
+        with open(history_path, "a", encoding="utf-8") as hf:
+            hf.write(json.dumps(summary_rec) + "\n")
 
 
 def main():
@@ -274,7 +383,7 @@ def main():
     parser.add_argument("--lean_file", type=str, default="math_discovery/MathDiscovery/Theorems.lean", help="Path to output Lean 4 theorems file")
     parser.add_argument("--working_dir", type=str, default="math_discovery", help="Lean/Lake package directory")
     parser.add_argument("--provider", type=str, default="auto", choices=["auto", "gemini", "openai"], help="LLM provider: gemini, openai, or auto")
-    parser.add_argument("--model", type=str, default=None, help="Model name (e.g. gemini-3.8-flash or gpt-4o-mini)")
+    parser.add_argument("--model", type=str, default=None, help="Model name (e.g. gemini-3.5-flash-lite or gpt-4o-mini)")
     parser.add_argument("--api_key", type=str, default=None, help="Explicit API key for Gemini or OpenAI")
     parser.add_argument("--max_prime", type=int, default=10000, help="Maximum prime bound for testing")
     parser.add_argument("--max_n", type=int, default=1000, help="Maximum integer bound for testing")
